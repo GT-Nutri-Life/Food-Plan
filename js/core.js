@@ -1,0 +1,189 @@
+// Shared by the patient page and the builder. No network calls except the two JSON files.
+// The lists below are part of the link format: only ever ADD to the end, never reorder.
+export const MEALS = ['Breakfast', 'Mid-morning', 'Lunch', 'Evening snack', 'Dinner', 'Bedtime'];
+export const UNITS = ['cup', 'glass', 'tbsp', 'tsp', 'g', 'ml', 'piece', 'whole', 'slice', 'matchbox', 'handful'];
+export const FREQ = ['Every day', '5 days a week', '4 days a week', '3 days a week', '2 days a week', 'Once a week', 'Once in 2 weeks'];
+export const PREPS = ['as_is', 'baked', 'boiled', 'curry', 'deep_fried', 'fried', 'fried_rice', 'grilled', 'juice', 'mallung', 'mashed', 'milk_rice', 'moju_fried', 'omelette', 'pittu', 'plain', 'plain_boiled', 'porridge', 'raw_fruit', 'raw_salad', 'roasted', 'roti', 'sambol', 'sour_curry', 'steamed', 'stewed', 'stir_fried', 'tempered', 'toasted'];
+export const CUTS = ['as_sold', 'chopped', 'cubes', 'finely_chopped', 'finely_sliced', 'flour', 'grated', 'liquid', 'mashed', 'pieces', 'pulp', 'seeds', 'segments', 'shredded', 'sliced', 'split', 'torn', 'whole', 'whole_grain', 'whole_leaf'];
+export const CONDITIONS = [
+  { key: 'kidney_disease', code: 'k', label: 'Kidney disease' },
+  { key: 'diabetes', code: 'd', label: 'Diabetes' },
+  { key: 'high_blood_pressure_or_cholesterol', code: 'b', label: 'High blood pressure or cholesterol' },
+  { key: 'weight_management', code: 'w', label: 'Weight management' }];
+export const ALLERGENS = ['peanut', 'tree nuts', 'sesame', 'milk', 'egg', 'fish', 'wheat', 'coconut'];
+export const KINDS = ['Recommended', 'Limit', 'Avoid'];
+const PREP_LABEL = { as_is: 'Eat as it is', plain: 'Plain', plain_boiled: 'Boiled, nothing added', raw_fruit: 'Fresh fruit', raw_salad: 'Raw salad', moju_fried: 'Moju (fried)', roti: 'Roti', sour_curry: 'Sour curry' };
+export const words = s => { const t = String(s).replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
+export const prepLabel = p => PREP_LABEL[p] || words(p);
+const RAW_RULE = { yes: 'Can be eaten raw. Wash well first.', no: 'Cook before eating.', never: 'Never eat this raw. Raw cassava can release cyanide. Peel it and boil it fully with the lid off.', ready: 'Ready to eat as sold.', cook: 'Use in cooked dishes.' };
+
+export function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'class') e.className = v;
+    else if (['value', 'checked', 'disabled', 'open', 'selected'].includes(k)) e[k] = v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat(3)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
+  return e;
+}
+const NS = 'http://www.w3.org/2000/svg';
+function s(tag, a, ...kids) { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); e.append(...kids); return e; }
+
+export async function loadData() {
+  const get = async u => { const r = await fetch(u, { cache: 'no-cache' }); if (!r.ok) throw new Error(u); return r.json(); };
+  const [foods, config] = await Promise.all([get('data/foods.json'), get('data/config.json')]);
+  return { foods, config };
+}
+
+// ---------- portions ----------
+const FR = [[0.25, '¼'], [0.33, '⅓'], [0.5, '½'], [0.67, '⅔'], [0.75, '¾']];
+export function qtyText(q) {
+  const w = Math.floor(q + 0.005), f = q - w;
+  if (f < 0.04) return String(w);
+  const m = FR.find(x => Math.abs(x[0] - f) < 0.04);
+  return m ? (w ? w + ' ' : '') + m[1] : String(Math.round(q * 100) / 100);
+}
+const UNIT_TEXT = { cup: ['cup', 'cups'], glass: ['glass', 'glasses'], tbsp: ['tablespoon', 'tablespoons'], tsp: ['teaspoon', 'teaspoons'], g: ['g', 'g'], ml: ['ml', 'ml'], piece: ['piece', 'pieces'], whole: ['whole', 'whole'], slice: ['slice', 'slices'], matchbox: ['matchbox-sized piece', 'matchbox-sized pieces'], handful: ['handful', 'handfuls'] };
+export const portionText = (q, u) => `${qtyText(q)} ${UNIT_TEXT[u][q > 1 ? 1 : 0]}`;
+export const unitLabel = u => ({ cup: 'cups (200 ml)', glass: 'glasses (200 ml)', tbsp: 'tablespoons', tsp: 'teaspoons', g: 'grams', ml: 'millilitres', piece: 'pieces', whole: 'whole', slice: 'slices', matchbox: 'matchbox-sized pieces', handful: 'handfuls' }[u]);
+
+let clip = 0;
+function shape(u, f) { // one measure, filled to fraction f, inside a 48 x 48 box
+  const id = 'c' + (++clip), g = s('g', {}), line = { class: 'pl' };
+  const fill = (d, y0, y1) => { g.append(s('clipPath', { id }, s('path', { d })), s('rect', { x: 0, y: y1 - (y1 - y0) * f, width: 48, height: 48, 'clip-path': `url(#${id})`, class: 'pf' })); };
+  if (u === 'cup') { const d = 'M7 13H35V26C35 34 29 38 21 38S7 34 7 26Z'; fill(d, 13, 38); g.append(s('path', { d, ...line }), s('path', { d: 'M35 17H38C42 17 43 20 43 22C43 26 39 28 35 28', ...line }), s('path', { d: 'M5 42H37', ...line })); }
+  else if (u === 'glass') { const d = 'M12 6H36L33 42H15Z'; fill(d, 8, 42); g.append(s('path', { d, ...line })); }
+  else if (u === 'tbsp' || u === 'tsp') { const r = u === 'tbsp' ? 11 : 7; const cy = 14; g.append(s('ellipse', { cx: 24, cy, rx: r * .82, ry: r, class: f < 0.9 ? 'ph' : 'pf' }), s('ellipse', { cx: 24, cy, rx: r * .82, ry: r, ...line }), s('path', { d: `M24 ${cy + r}V45`, class: 'pl' })); }
+  else if (u === 'whole') { const a = Math.min(f, .9999) * 2 * Math.PI, x = 24 + 17 * Math.sin(a), y = 25 - 17 * Math.cos(a); g.append(f > .98 ? s('circle', { cx: 24, cy: 25, r: 17, class: 'pf' }) : s('path', { d: `M24 25V8A17 17 0 ${f > .5 ? 1 : 0} 1 ${x} ${y}Z`, class: 'pf' }), s('circle', { cx: 24, cy: 25, r: 17, ...line }), s('path', { d: 'M24 8C24 5 26 3 29 3', ...line })); }
+  else if (u === 'matchbox') { const d = 'M5 18L13 11H43L36 18ZM5 18H36V36H5ZM36 18L43 11V29L36 36'; g.append(s('path', { d: 'M5 18L13 11H43V29L36 36H5Z', class: 'pf' }), s('path', { d, ...line })); }
+  else if (u === 'slice') g.append(s('path', { d: 'M5 13H43C43 28 35 38 24 38S5 28 5 13Z', class: 'pf' }), s('path', { d: 'M5 13H43C43 28 35 38 24 38S5 28 5 13Z', ...line }));
+  else if (u === 'piece') g.append(s('rect', { x: 9, y: 11, width: 30, height: 26, rx: 5, class: 'pf' }), s('rect', { x: 9, y: 11, width: 30, height: 26, rx: 5, ...line }));
+  else g.append(s('path', { d: 'M6 23C10 40 38 40 42 23Z', class: 'pf' }), s('path', { d: 'M12 23A5 5 0 0 1 21 20A5 5 0 0 1 30 19A5 5 0 0 1 37 23', class: 'pf' }), s('path', { d: 'M12 23A5 5 0 0 1 21 20A5 5 0 0 1 30 19A5 5 0 0 1 37 23M6 23C10 40 38 40 42 23Z', ...line }));
+  return g;
+}
+export function portionPicture(q, u) {
+  const label = portionText(q, u);
+  if (u === 'g' || u === 'ml' || q > 6) {
+    const svg = s('svg', { viewBox: '0 0 104 96', role: 'img', 'aria-label': label, class: 'portion' });
+    if (u === 'g') svg.append(s('path', { d: 'M22 24H82M52 24V34M20 34H84L92 82H12Z', class: 'pl' }));
+    else if (u === 'ml') svg.append(s('path', { d: 'M22 14H82L76 86H28Z', class: 'pl' }));
+    const t = s('text', { x: 52, y: 66, 'text-anchor': 'middle', class: 'pt' }); t.textContent = qtyText(q); svg.append(t); return svg;
+  }
+  const n = Math.max(1, Math.ceil(q - 0.005)), cols = n === 1 ? 1 : n <= 4 ? 2 : 3, rows = Math.ceil(n / cols);
+  const svg = s('svg', { viewBox: `0 0 ${cols * 50 + 4} ${Math.max(rows * 50, cols === 1 ? 50 : 50) + 2}`, role: 'img', 'aria-label': label, class: 'portion' });
+  for (let i = 0; i < n; i++) { const g = shape(u, Math.min(1, q - i)); g.setAttribute('transform', `translate(${(i % cols) * 50 + 3} ${Math.floor(i / cols) * 50 + 1})`); svg.append(g); }
+  return svg;
+}
+
+// ---------- safety ----------
+const RANK = { suitable: 0, limit: 1, avoid: 2 };
+export function strictest(food, condKeys, byId) {
+  let r = null;
+  const look = f => condKeys.forEach(c => { const v = f.ratings?.[c]; if (v && (r === null || RANK[v] > RANK[r])) r = v; });
+  look(food); (food.ingredients || []).forEach(i => byId.get(i) && look(byId.get(i)));
+  return r;
+}
+export function cautionsFor(food, condKeys, byId) {
+  return [food, ...(food.ingredients || []).map(i => byId.get(i)).filter(Boolean)].flatMap(f => condKeys.map(c => f.cautions?.[c]).filter(Boolean));
+}
+export const allergensIn = (food, byId) => [...new Set([...(food.allergens || []), ...(food.ingredients || []).flatMap(i => byId.get(i)?.allergens || [])])];
+
+// Estimates only: null when the amount or the cooking type has no published value.
+export function estimate(food, item) {
+  const nut = food.nutrients?.[item.prep]; if (!nut) return null;
+  let g = item.unit === 'g' ? item.qty : null;
+  if (g === null && food.serving && food.serving.unit === item.unit) g = item.qty / food.serving.qty * food.serving.g;
+  if (g === null) return null;
+  return Object.fromEntries(Object.entries(nut).map(([k, r]) => [k, r.map(v => v * g / 100)]));
+}
+
+// ---------- link format ----------
+const b64 = u8 => { let t = ''; for (let i = 0; i < u8.length; i += 8192) t += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64 = t => { if (!/^[\w-]+$/.test(t)) throw new Error('bad link'); return Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)); };
+const DAY = 864e5, dayNo = d => Math.round(Date.parse(d + 'T00:00:00Z') / DAY), dayStr = n => new Date(n * DAY).toISOString().slice(0, 10);
+export const todayStr = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+export const addDays = (d, n) => dayStr(dayNo(d) + n);
+export const niceDate = d => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+
+export function pack(plan) {
+  const items = plan.items.map(i => { const a = [i.code, i.kind, i.meal ?? -1, Math.round(i.qty * 100), UNITS.indexOf(i.unit), i.freq, PREPS.indexOf(i.prep), CUTS.indexOf(i.cut), i.group || 0]; if (i.note) a.push(i.note); return a; });
+  return JSON.stringify([1, dayNo(plan.date), dayNo(plan.until), plan.conds || '', plan.note || '', items]);
+}
+const int = (v, lo, hi) => { if (!Number.isInteger(v) || v < lo || v > hi) throw new Error('bad link'); return v; };
+const str = (v, max) => { if (typeof v !== 'string' || v.length > max) throw new Error('bad link'); return v; };
+export function unpack(text) {
+  const a = JSON.parse(text);
+  if (!Array.isArray(a) || a[0] !== 1 || !Array.isArray(a[5]) || a[5].length > 80) throw new Error('bad link');
+  const conds = str(a[3], 4); if (!/^[kdbw]*$/.test(conds)) throw new Error('bad link');
+  return { date: dayStr(int(a[1], 20000, 40000)), until: dayStr(int(a[2], 20000, 40000)), conds, note: str(a[4], 600),
+    items: a[5].map(i => ({ code: int(i[0], 1, 99999), kind: int(i[1], 0, 2), meal: int(i[2], -1, MEALS.length - 1), qty: int(i[3], 1, 200000) / 100, unit: UNITS[int(i[4], 0, UNITS.length - 1)], freq: int(i[5], 0, FREQ.length - 1), prep: PREPS[int(i[6], -1, PREPS.length - 1)] || null, cut: CUTS[int(i[7], -1, CUTS.length - 1)] || null, group: int(i[8], 0, 5), note: i[9] === undefined ? '' : str(i[9], 200) })) };
+}
+const enc = new TextEncoder(), dec = new TextDecoder();
+async function key(pass, salt) {
+  const k = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600000 }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+export async function lock(text, pass) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await key(pass, salt), enc.encode(text)));
+  const out = new Uint8Array(28 + ct.length); out.set(salt); out.set(iv, 16); out.set(ct, 28); return b64(out);
+}
+export async function unlock(code, pass) {
+  const u = unb64(code); return dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(16, 28) }, await key(pass, u.slice(0, 16)), u.slice(28)));
+}
+export async function toHash(plan, pass) { const t = pack(plan); return pass ? '#x=' + await lock(t, pass) : '#p=' + b64(enc.encode(t)); }
+export const fromOpenHash = h => unpack(dec.decode(unb64(h.slice(3))));
+
+// ---------- patient view, also used for the builder preview ----------
+function foodRow(item, food, plan, condKeys) {
+  if (!food) return h('div', { class: 'row missing' }, h('p', {}, 'One food in this plan could not be shown. Refresh the page. If it is still missing, contact your dietitian.'));
+  const steps = food.steps?.[item.prep], tips = condKeys.map(c => food.tips?.[c]).filter(Boolean);
+  const avoid = item.kind === 2;
+  const how = [item.prep && prepLabel(item.prep), item.cut && !['as_sold', 'liquid', 'whole_grain', 'flour'].includes(item.cut) && words(item.cut).toLowerCase()].filter(Boolean).join(', ');
+  const body = h('div', { class: 'more' },
+    food.photo && h('img', { src: `photos/${food.id}.webp`, alt: food.name, loading: 'lazy' }),
+    food.about && h('p', {}, food.about),
+    avoid && tips.length > 0 && tips.map(x => h('p', { class: 'warnbox' }, x)),
+    !avoid && food.choose && [h('h4', {}, 'How to choose it'), h('p', {}, food.choose)],
+    !avoid && steps?.length && [h('h4', {}, `How to prepare it: ${prepLabel(item.prep).toLowerCase()}`), h('ol', {}, steps.map(x => h('li', {}, x)))],
+    !avoid && !steps?.length && h('p', { class: 'quiet' }, 'Cooking steps are not written yet. Ask your dietitian how to prepare this.'),
+    !avoid && tips.length > 0 && [h('h4', {}, 'Cooking tips for you'), tips.map(x => h('p', { class: 'tip' }, x))],
+    !avoid && food.kind === 'food' && RAW_RULE[food.raw] && h('p', { class: food.raw === 'never' ? 'warn' : 'quiet' }, RAW_RULE[food.raw]));
+  return h('details', { class: 'row k' + item.kind },
+    h('summary', {}, avoid ? h('span', { class: 'pic cross', 'aria-hidden': 'true' }) : h('span', { class: 'pic' }, portionPicture(item.qty, item.unit)),
+      h('span', { class: 'what' }, h('strong', {}, food.name), food.si && food.si.toLowerCase() !== food.name.toLowerCase() && h('span', { class: 'si' }, food.si),
+        !avoid && h('span', { class: 'amt' }, portionText(item.qty, item.unit)), !avoid && h('span', { class: 'how' }, [how, FREQ[item.freq]].filter(Boolean).join('. ')),
+        item.kind === 1 && h('span', { class: 'lim' }, 'Limit this food. Do not eat more than shown.'), item.note && h('span', { class: 'note' }, item.note)), h('span', { class: 'chev', 'aria-hidden': 'true' })), body);
+}
+export function renderPlan(plan, data, { preview = false } = {}) {
+  const map = new Map(data.foods.foods.map(f => [f.code, f])), byId = new Map(data.foods.foods.map(f => [f.id, f])), cfg = data.config;
+  const condKeys = CONDITIONS.filter(c => plan.conds.includes(c.code)).map(c => c.key);
+  const draft = plan.items.some(i => { const f = map.get(i.code); return !f || !f.approved_on; });
+  const ended = todayStr() > plan.until;
+  const num = String(cfg.whatsapp_number || '').replace(/\D/g, '');
+  const contact = num ? h('a', { class: 'btn', href: `https://wa.me/${num}`, rel: 'noopener noreferrer', target: '_blank' }, 'Message your dietitian') : null;
+  const eat = plan.items.filter(i => i.kind !== 2), no = plan.items.filter(i => i.kind === 2);
+  const meals = MEALS.map((m, n) => [m, n, eat.filter(i => i.meal === n)]).filter(x => x[2].length);
+  const section = ([m, n, list]) => {
+    const out = []; const done = new Set();
+    for (const i of list) {
+      if (!i.group) out.push(foodRow(i, map.get(i.code), plan, condKeys));
+      else if (!done.has(i.group)) { done.add(i.group); const g = list.filter(x => x.group === i.group); out.push(g.length < 2 ? foodRow(i, map.get(i.code), plan, condKeys) : h('div', { class: 'swap' }, h('p', { class: 'swap-h' }, 'Choose only one of these'), g.map(x => foodRow(x, map.get(x.code), plan, condKeys)))); }
+    }
+    return h('section', { id: 'meal' + n, class: 'meal' }, h('h2', {}, m), out);
+  };
+  return h('div', { class: 'plan' },
+    draft && h('p', { class: 'test', role: 'note' }, h('strong', {}, 'Test version. Do not follow this plan.'), ' Some foods here are not approved by the dietitian yet.'),
+    ended && h('p', { class: 'test', role: 'note' }, h('strong', {}, `This plan ended on ${niceDate(plan.until)}.`), ' Contact your dietitian for a new one.'),
+    h('header', { class: 'phead' }, h('h1', {}, 'Your food plan'), h('p', {}, `${niceDate(plan.date)} to ${niceDate(plan.until)}`), h('p', { class: 'by' }, `From ${cfg.dietitian_name}`)),
+    plan.note && h('p', { class: 'pnote' }, plan.note),
+    meals.length > 1 && h('nav', { class: 'chips', 'aria-label': 'Meals' }, meals.map(([m, n]) => h('button', { type: 'button', onclick: e => e.target.closest('.plan').querySelector('#meal' + n).scrollIntoView({ block: 'start' }) }, m))),
+    meals.map(section),
+    no.length > 0 && h('section', { class: 'meal no' }, h('h2', {}, 'Do not eat these'), no.map(i => foodRow(i, map.get(i.code), plan, condKeys))),
+    h('section', { class: 'measure' }, h('h2', {}, 'How to measure'), h('div', { class: 'mgrid' }, [['cup', '1 cup is a 200 ml tea cup'], ['tbsp', '1 tablespoon is 15 ml'], ['matchbox', 'A matchbox-sized piece is 4 × 3 × 1 cm']].map(([u, t]) => h('div', {}, portionPicture(1, u), h('p', {}, t))))),
+    h('footer', { class: 'pfoot' }, h('p', {}, h('strong', {}, cfg.dietitian_name)), h('p', {}, cfg.dietitian_title), cfg.registration && h('p', {}, cfg.registration), contact,
+      h('p', { class: 'quiet' }, 'This plan was made for one person. Do not share it. It does not replace medical care. If you feel unwell, contact your doctor.'), cfg.developer && h('p', { class: 'quiet' }, `App by ${cfg.developer}`)));
+}
