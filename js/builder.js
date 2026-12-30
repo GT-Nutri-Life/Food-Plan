@@ -99,15 +99,22 @@ function totals() {
   return { sum, miss, n };
 }
 const line = i => i.kind === 2 ? 'Do not eat' : [C.portionText(i.qty, i.unit), i.prep && C.prepLabel(i.prep), i.cut && C.words(i.cut), FREQ[i.freq], i.group && `Choose-one group ${'ABCDE'[i.group - 1]}`, i.kind === 1 && 'Limit'].filter(Boolean).join(', ');
+// Checked on every draw, because allergies and conditions can change after a food is added.
+function warnings(i) {
+  if (i.kind === 2) return [];
+  const f = byCode(i.code), m = byId(), r = C.strictest(f, condKeys(), m), hit = C.allergensIn(f, m).filter(a => plan.allergies.includes(a));
+  return [hit.length > 0 && `Contains ${hit.join(', ')}. This patient is allergic.`, r === 'avoid' && 'Rated “avoid” for this patient’s condition.', r === 'limit' && i.kind === 0 && 'Rated “limit” for this patient’s condition, but shown as recommended.', ...new Set(C.cautionsFor(f, condKeys(), m))].filter(Boolean);
+}
 function viewPlan() {
   plan.items = plan.items.filter(i => byCode(i.code));
   if (!plan.items.length) return h('div', { class: 'empty' }, h('h2', {}, 'This plan has no foods yet'), h('p', {}, 'Choose foods first, or open a saved plan.'), h('button', { type: 'button', class: 'btn', onclick: () => { tab = 'foods'; draw(); } }, 'Choose foods'));
-  const row = i => { const at = plan.items.indexOf(i), f = byCode(i.code); return h('li', {}, h('div', {}, h('strong', {}, f.name), h('p', {}, line(i)), i.note && h('p', { class: 'note' }, i.note)), h('div', { class: 'acts' }, h('button', { type: 'button', class: 'link', onclick: () => openAdd(f, at) }, 'Edit'), h('button', { type: 'button', class: 'link red', onclick: () => { plan.items.splice(at, 1); keep(); draw(); toast(`${f.name} removed`); } }, 'Remove'))); };
+  const row = i => { const at = plan.items.indexOf(i), f = byCode(i.code); return h('li', {}, h('div', {}, h('strong', {}, f.name), h('p', {}, line(i)), i.note && h('p', { class: 'note' }, i.note), warnings(i).map(x => h('p', { class: 'warnbox' }, x))), h('div', { class: 'acts' }, h('button', { type: 'button', class: 'link', onclick: () => openAdd(f, at) }, 'Edit'), h('button', { type: 'button', class: 'link red', onclick: () => { plan.items.splice(at, 1); keep(); draw(); toast(`${f.name} removed`); } }, 'Remove'))); };
   const t = totals(), res = h('div', { class: 'result', 'aria-live': 'polite' });
   const cp = h('input', { type: 'checkbox', checked: plan.tips !== false, onchange: e => { plan.tips = e.target.checked; keep(); res.replaceChildren(); } });
   const pass = h('input', { type: 'text', autocomplete: 'off', placeholder: 'Leave empty for no passcode', oninput: () => res.replaceChildren() });
   const unapproved = plan.items.map(i => published.foods.foods.find(f => f.code === i.code)).filter(f => !f?.approved_on).length;
   const out = () => ({ ...plan, conds: plan.tips !== false ? plan.conds : '' });
+  const risky = plan.items.filter(i => warnings(i).length).length, has = [...CONDITIONS.filter(c => plan.conds.includes(c.code)).map(c => c.label), ...plan.allergies.map(a => `${a} allergy`)];
   const until = h('input', { type: 'date', value: plan.until, min: C.todayStr(), onchange: e => { if (e.target.value) { plan.until = e.target.value; keep(); res.replaceChildren(); } } });
   const make = async () => {
     if (pass.value && pass.value.length < 8) { res.replaceChildren(h('p', { class: 'warn' }, 'Use at least 8 characters for the passcode, or leave it empty.')); return; }
@@ -120,6 +127,7 @@ function viewPlan() {
       h('button', { type: 'button', class: 'btn ghost', onclick: async () => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { prompt('Copy this link', url); } } }, 'Copy link'), h('a', { class: 'btn ghost', href: url, target: '_blank', rel: 'noopener' }, 'Open as patient'), pass.value && h('p', { class: 'quiet' }, 'Tell the patient the passcode by phone or in person, not in the same chat.'), qr);
   };
   return [
+    h('section', { class: 'checks' }, h('p', {}, h('strong', {}, 'Checked for: '), has.length ? has.join(', ') : 'no conditions or allergies chosen', ' ', h('button', { type: 'button', class: 'link', onclick: () => { tab = 'foods'; draw(); scrollTo(0, 0); } }, 'Change')), risky > 0 && h('p', { class: 'warnbox', role: 'note' }, `${risky} of ${plan.items.length} items ${risky === 1 ? 'has a warning' : 'have warnings'} for this patient. Check ${risky === 1 ? 'it' : 'them'} below.`)),
     [...MEALS.map((m, n) => [m, plan.items.filter(i => i.kind !== 2 && i.meal === n)]), ['Do not eat', plan.items.filter(i => i.kind === 2)]].filter(x => x[1].length).map(([m, l]) => h('section', { class: 'mealbox' }, h('h2', {}, m), h('ul', {}, l.map(row)))),
     h('section', { class: 'totals' }, h('h2', {}, 'If all of these are eaten in one day'), t.n > 0 && h('dl', {}, [['Potassium', 'k', 'mg'], ['Sodium, before added salt', 'na', 'mg'], ['Carbohydrate', 'cho', 'g'], ['Energy', 'kcal', 'kcal']].map(([a, k, u]) => h('div', {}, h('dt', {}, a), h('dd', {}, `${range(t.sum[k])} ${u}`)))),
       h('p', { class: t.miss ? 'warnbox' : 'quiet' }, t.miss ? `This total is too low: ${t.miss} of ${t.miss + t.n} foods could not be counted, because their portion weight or cooking type has no published value.` : 'These are estimates from food tables. The patient does not see them.')),
@@ -127,6 +135,7 @@ function viewPlan() {
       field('Message to the patient', h('textarea', { rows: 3, maxlength: 600, value: plan.note, placeholder: 'Do not write the patient’s name or illness here', oninput: e => { plan.note = e.target.value; keep(); res.replaceChildren(); } })),
       field('Plan ends on', until), h('label', { class: 'check' }, cp, h('span', {}, 'Include cooking tips for this patient’s condition', h('span', { class: 'quiet' }, 'The link then carries a one-letter code for each condition.'))), field('Passcode', pass, 'With a passcode, the link cannot be read without it.'),
       unapproved > 0 && h('p', { class: 'warnbox' }, `${unapproved} of ${plan.items.length} items are not approved in the published food list. The patient page will say “Test version. Do not follow this plan.”`),
+      risky > 0 && h('p', { class: 'warnbox' }, `${risky} ${risky === 1 ? 'item has an allergy or condition warning' : 'items have allergy or condition warnings'}. Check the list above before you send.`),
       h('div', { class: 'acts wide' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => preview(out()) }, 'Preview'), h('button', { type: 'button', class: 'btn', onclick: make }, 'Create link')), res),
     h('section', { class: 'keepbox' }, h('h2', {}, 'Keep a copy on this device'), field('Name for this plan', h('input', { type: 'text', maxlength: 60, value: plan.label, placeholder: 'For example, Diabetes vegetarian', oninput: e => { plan.label = e.target.value; keep(); } }), 'Only you see this name. It is never put in the link.'),
       h('div', { class: 'acts wide' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => { if (!plan.label.trim()) return toast('Give the plan a name first'); const at = saved.findIndex(s => s.label === plan.label); const c = structuredClone(plan); at >= 0 ? saved.splice(at, 1, c) : saved.unshift(c); if (LS.set('saved', saved)) toast('Plan saved on this device'); } }, 'Save plan'), h('button', { type: 'button', class: 'btn ghost', onclick: () => { if (confirm('Clear this plan and start a new one?')) { plan = blank(); keep(); tab = 'foods'; draw(); } } }, 'Start a new plan')))];
