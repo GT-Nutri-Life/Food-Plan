@@ -1,4 +1,5 @@
-import { h, loadData, fromHash, renderPlan, isDraft, todayStr, BASE, MEALS } from './core.js';
+import { h, loadData, fromHash, renderPlan, isDraft, todayStr, BASE, mealsUsed } from './core.js';
+import { printSheet } from './sheet.js';
 import { speak, LANGS } from './i18n.js';
 import { check } from './sign.js';
 const app = document.getElementById('app'), show = (...n) => app.replaceChildren(...n);
@@ -34,7 +35,7 @@ function draw() {
   show(h('div', { class: 'bar' }, langs.length > 1 && h('div', { class: 'langs', role: 'group', 'aria-label': 'Language' }, langs.map(([k, t]) => h('button', { type: 'button', lang: k, 'aria-pressed': String(k === lang), onclick: () => { lang = k; LS.set('lang', k); document.documentElement.lang = k; draw(); } }, t))),
     h('button', { type: 'button', class: 'moon', 'aria-label': 'Light or dark colours', onclick: () => window.FPTheme.toggle() })),
     renderPlan(plan, data, { lang, trust, done: ticks() }),
-    h('div', { class: 'tools' }, h('button', { class: 'btn ghost', type: 'button', onclick: shopping }, L.t('Shopping list')), plan.items.some(i => i.kind !== 2) && h('button', { class: 'btn ghost', type: 'button', onclick: reminders }, L.t('Meal reminders')),
+    h('div', { class: 'tools' }, h('button', { class: 'btn ghost', type: 'button', onclick: shopping }, L.t('Shopping list')), mealsUsed(plan).length > 0 && h('button', { class: 'btn ghost', type: 'button', onclick: reminders }, L.t('Meal reminders')),
       h('button', { class: 'btn ghost', type: 'button', onclick: e => { const on = !LS.get('big'); LS.set('big', on); size(); e.target.textContent = L.t(on ? 'Normal text' : 'Larger text'); } }, L.t(LS.get('big') ? 'Normal text' : 'Larger text')), h('button', { class: 'btn ghost', type: 'button', onclick: () => print() }, L.t('Print or save as PDF'))),
     h('div', { id: 'toast', role: 'status' }));
 }
@@ -43,10 +44,10 @@ function toast(t) { const e = document.getElementById('toast'); e.textContent = 
 
 // ---------- today's ticks, kept only on this phone ----------
 function ticks() {
-  const day = todayStr(), s = LS.get('done'), set = new Set(s?.day === day && s.plan === planId ? s.set : []); let bar, text, total, L;
-  const upd = () => { const n = Math.min(set.size, total); bar.value = n; text.textContent = L.t('{a} of {b} done today', { a: n, b: total }); };
+  const day = todayStr(), s = LS.get('done'), set = new Set(s?.day === day && s.plan === planId ? s.set : []); let bar, text, units, L, meals;
+  const upd = () => { const n = units.filter(u => u.some(at => set.has(at))).length; bar.value = n; text.textContent = L.t(meals ? '{a} of {b} meals done today' : '{a} of {b} done today', { a: n, b: units.length }); };
   return { has: at => set.has(at), flip: at => { set.has(at) ? set.delete(at) : set.add(at); LS.set('done', { day, plan: planId, set: [...set] }); upd(); return set.has(at); },
-    meter: (n, l) => { total = n; L = l; bar = h('progress', { max: n, 'aria-label': 'Today' }); text = h('span', { role: 'status' }); upd(); return h('div', { class: 'meter' }, text, bar); } };
+    meter: (list, l, byMeal) => { units = list; L = l; meals = byMeal; bar = h('progress', { max: list.length, 'aria-label': 'Today' }); text = h('span', { role: 'status' }); upd(); return h('div', { class: 'meter' }, text, bar); } };
 }
 
 // ---------- shopping list ----------
@@ -62,15 +63,12 @@ function shopping() {
 
 // ---------- calendar reminders ----------
 function reminders() {
-  const L = speak(lang), times = data.config.meal_times || ['07:30', '10:00', '12:30', '16:00', '19:30', '21:30'];
-  const used = MEALS.map((_, n) => n).filter(n => plan.items.some(i => i.kind !== 2 && i.meal === n)), from = plan.date > todayStr() ? plan.date : todayStr(), flat = s => s.replace(/[-:]/g, '');
-  const ev = used.flatMap(n => ['BEGIN:VEVENT', `UID:food-plan-${planId}-${n}@gt-nutri-life`, `DTSTAMP:${flat(new Date().toISOString().slice(0, 19))}Z`, `DTSTART:${flat(from)}T${flat(times[n])}00`, 'DURATION:PT30M', `RRULE:FREQ=DAILY;UNTIL=${flat(plan.until)}T235959`, `SUMMARY:${L.meal(n)}`, 'TRANSP:TRANSPARENT', 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${L.meal(n)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT']);
+  const L = speak(lang), times = data.config.meal_times || ['07:30', '10:00', '12:30', '16:00', '19:30', '21:30'], fallback = { 6: '06:00', 7: '19:00' };
+  const used = mealsUsed(plan), when = n => plan.guide?.times?.[n]?.[0] || times[n] || fallback[n], from = plan.date > todayStr() ? plan.date : todayStr(), flat = s => s.replace(/[-:]/g, '');
+  const ev = used.flatMap(n => ['BEGIN:VEVENT', `UID:food-plan-${planId}-${n}@gt-nutri-life`, `DTSTAMP:${flat(new Date().toISOString().slice(0, 19))}Z`, `DTSTART:${flat(from)}T${flat(when(n))}00`, 'DURATION:PT30M', `RRULE:FREQ=DAILY;UNTIL=${flat(plan.until)}T235959`, `SUMMARY:${L.meal(n)}`, 'TRANSP:TRANSPARENT', 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${L.meal(n)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT']);
   const u = URL.createObjectURL(new Blob([['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//GT Nutri Life//Food Plan//EN', ...ev, 'END:VCALENDAR', ''].join('\r\n')], { type: 'text/calendar' })), a = h('a', { href: u, download: 'meal-reminders.ics' });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
 }
 size(); addEventListener('hashchange', start); start();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register(BASE + 'sw.js').catch(() => {});
-// Open every food before printing so the cooking steps are on paper too.
-let closed = [];
-addEventListener('beforeprint', () => { closed = [...document.querySelectorAll('.plan details:not([open])')]; closed.forEach(d => { d.open = true; }); });
-addEventListener('afterprint', () => { closed.forEach(d => { d.open = false; }); closed = []; });
+printSheet(() => plan && document.querySelector('.plan') && { plan, data, lang, trust });

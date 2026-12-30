@@ -11,6 +11,10 @@ A dietitian picks foods, portions and cooking types, then sends one link. The pa
 
 | Dietitian | Patient |
 |---|---|
+| Plans in the practice's own format: timed meals from early morning to bedtime, several options for each meal, preparation, notes and guidelines | Each meal with its time and options, how to prepare it, notes and guidelines |
+| Rice and curry builder with 87 cooked dishes, ready-made meals, and the full standard plan in one tap | "Choose any 2 of these" for curries, fruits and other swaps |
+| A4 plan to print or save as PDF, with patient details that stay on the dietitian's device | The same A4 plan without patient details |
+| Opens plan files saved by the Meal Plan Generator | |
 | Allergy and condition warnings on every food and again before sending | Recommended, sometimes and do-not-eat foods, by meal |
 | Daily limits for potassium, sodium, carbohydrate and energy | Portion pictures, food photos and cooking steps |
 | Copy a meal, undo, saved plans, encrypted backups | Daily ticks, shopping list and meal reminders for the phone's calendar |
@@ -36,7 +40,7 @@ Approvals reach patients only after step 4. Do this on one device, or the last u
 
 ## Photos
 
-65 of the 102 foods have a photo. They come from Pexels ([licence](https://www.pexels.com/license/)). Foods without one show their first letter. Photos go in `photos/`, named by food `id`. For a photo from someone else, record its author and licence as `credit` in `data/foods.json`; `credits.html` then lists it.
+65 of the 201 foods have a photo. They come from Pexels ([licence](https://www.pexels.com/license/)). Foods without one show their first letter. Photos go in `photos/`, named by food `id`. For a photo from someone else, record its author and licence as `credit` in `data/foods.json`; `credits.html` then lists it.
 
 To add one, choose a photo for the food in the Library. The app downloads a small `.webp` file. Upload it to the `photos` folder, then publish `foods.json` again. Use photos you took yourself.
 
@@ -68,7 +72,7 @@ To try it on a computer, run `python -m http.server` in the folder above this on
 
 ## Change the code
 
-Plain HTML, CSS and JavaScript, with no build step. The portal has only a doorway page (`apps/food-plan/index.html`) that loads `css/app.css` and `js/builder.js` from here, so changes here reach both. When you change files, raise the version in `sw.js`. The lists at the top of `js/core.js` are part of the link format: add to the end, never reorder, or old links will show the wrong thing. For the same reason, never change a food's `code`.
+Plain HTML, CSS and JavaScript, with no build step. The portal has only a doorway page (`apps/food-plan/index.html`) that loads `css/app.css` and `js/builder.js` from here, so changes here reach both. When you change files, raise the version in `sw.js`. The lists at the top of `js/core.js` are part of the link format: add to the end, never reorder, or old links will show the wrong thing. The same goes for `STANDARD` and `CONSIDER` there, because a link stores only the number of a standard text. The ready-made meals are in `js/presets.js` and the A4 plan is in `js/sheet.js`. For the same reason, never change a food's `code`.
 
 ## Sources
 
