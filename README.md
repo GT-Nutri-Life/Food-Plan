@@ -12,7 +12,7 @@ A dietitian picks foods, portions and cooking types, then sends one link. The pa
 | Dietitian | Patient |
 |---|---|
 | Allergy and condition warnings on every food and again before sending | Recommended, sometimes and do-not-eat foods, by meal |
-| Daily limits for potassium, sodium, carbohydrate and energy | Photos, portion pictures and cooking steps |
+| Daily limits for potassium, sodium, carbohydrate and energy | Portion pictures, cooking steps, and photos once they are added |
 | Copy a meal, undo, saved plans, encrypted backups | Daily ticks, shopping list and meal reminders for the phone's calendar |
 | Send by WhatsApp, link or QR code, with an optional passcode | Larger text, dark mode, print or PDF, works offline after the first visit |
 | Signed plans that nobody else can make | English, and Sinhala once it is checked |
@@ -36,9 +36,9 @@ Approvals reach patients only after step 4. Do this on one device, or the last u
 
 ## Photos
 
-Photos are in `photos/`, named by food `id`. Their authors and licences are recorded in `data/foods.json` and listed on `credits.html`, which the licences require. Foods without a photo show their first letter.
+There are no food photos yet. Foods without one show their first letter. Photos go in `photos/`, named by food `id`. For a photo from someone else, record its author and licence as `credit` in `data/foods.json`; `credits.html` then lists it.
 
-To change one, choose a photo for the food in the Library. The app downloads a small `.webp` file. Upload it to the `photos` folder, then publish `foods.json` again. Use photos you took yourself.
+To add one, choose a photo for the food in the Library. The app downloads a small `.webp` file. Upload it to the `photos` folder, then publish `foods.json` again. Use photos you took yourself.
 
 ## Privacy and security
 
@@ -54,6 +54,7 @@ To change one, choose a photo for the food in the Library. The app downloads a s
 
 ## Known gaps
 
+- No food has a photo yet.
 - Cooking steps for every item except star fruit are drafts. The dietitian must check each one before approving the food.
 - Potassium totals leave out foods with no known portion weight or cooked value, and say so.
 - Sodium figures do not include salt added while cooking.
@@ -73,4 +74,4 @@ Plain HTML, CSS and JavaScript, with no build step. The portal has only a doorwa
 
 Nutrient ranges come from the Indian Food Composition Tables 2017, the Food Composition Table for Bangladesh, USDA Standard Reference 28, and values cited by the Nutrition Society of Sri Lanka. **Confirm the reuse terms for the Indian and Bangladeshi tables.** Portions follow the Ministry of Health Food-Based Dietary Guidelines handbook. The star fruit warning follows the National Kidney Foundation. Cooking steps and tips are drafts for the dietitian to check.
 
-Food photos: Wikimedia Commons, credited on `credits.html`. Fonts: Outfit, Playfair Display and Yaldevi, SIL Open Font License (licence files in `fonts/`). QR codes: qrcode-generator by Kazuhiko Arase, MIT licence.
+Fonts: Outfit, Playfair Display and Yaldevi, SIL Open Font License (licence files in `fonts/`). QR codes: qrcode-generator by Kazuhiko Arase, MIT licence.
