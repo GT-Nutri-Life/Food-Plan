@@ -3,19 +3,21 @@ import { speak, LANGS } from './i18n.js';
 // Everything loads from beside this file, so the builder also works when the portal opens it from another folder.
 export const BASE = new URL('../', import.meta.url).href;
 // The lists below are part of the link format: only ever ADD to the end, never reorder.
-export const MEALS = ['Breakfast', 'Mid-morning', 'Lunch', 'Evening snack', 'Dinner', 'Bedtime'];
+export const MEALS = ['Breakfast', 'Mid-morning', 'Lunch', 'Evening snack', 'Dinner', 'Bedtime', 'Early morning', 'Before dinner'];
+// The order in which the meals of a day are shown. This list is not part of the link format.
+export const ORDER = [6, 0, 1, 2, 3, 7, 4, 5];
 export const UNITS = ['cup', 'glass', 'tbsp', 'tsp', 'g', 'ml', 'piece', 'whole', 'slice', 'matchbox', 'handful'];
 export const FREQ = ['Every day', '5 days a week', '4 days a week', '3 days a week', '2 days a week', 'Once a week', 'Once in 2 weeks'];
-export const PREPS = ['as_is', 'baked', 'boiled', 'curry', 'deep_fried', 'fried', 'fried_rice', 'grilled', 'juice', 'mallung', 'mashed', 'milk_rice', 'moju_fried', 'omelette', 'pittu', 'plain', 'plain_boiled', 'porridge', 'raw_fruit', 'raw_salad', 'roasted', 'roti', 'sambol', 'sour_curry', 'steamed', 'stewed', 'stir_fried', 'tempered', 'toasted'];
+export const PREPS = ['as_is', 'baked', 'boiled', 'curry', 'deep_fried', 'fried', 'fried_rice', 'grilled', 'juice', 'mallung', 'mashed', 'milk_rice', 'moju_fried', 'omelette', 'pittu', 'plain', 'plain_boiled', 'porridge', 'raw_fruit', 'raw_salad', 'roasted', 'roti', 'sambol', 'sour_curry', 'steamed', 'stewed', 'stir_fried', 'tempered', 'toasted', 'soup', 'drink'];
 export const CUTS = ['as_sold', 'chopped', 'cubes', 'finely_chopped', 'finely_sliced', 'flour', 'grated', 'liquid', 'mashed', 'pieces', 'pulp', 'seeds', 'segments', 'shredded', 'sliced', 'split', 'torn', 'whole', 'whole_grain', 'whole_leaf'];
 export const CONDITIONS = [
   { key: 'kidney_disease', code: 'k', label: 'Kidney disease' },
   { key: 'diabetes', code: 'd', label: 'Diabetes' },
   { key: 'high_blood_pressure_or_cholesterol', code: 'b', label: 'High blood pressure or cholesterol' },
   { key: 'weight_management', code: 'w', label: 'Weight management' }];
-export const ALLERGENS = ['peanut', 'tree nuts', 'sesame', 'milk', 'egg', 'fish', 'wheat', 'coconut'];
+export const ALLERGENS = ['peanut', 'tree nuts', 'sesame', 'milk', 'egg', 'fish', 'wheat', 'coconut', 'shellfish', 'soya'];
 export const KINDS = ['Recommended', 'Limit', 'Avoid'];
-const PREP_LABEL = { as_is: 'Eat as it is', plain: 'Plain', plain_boiled: 'Boiled, nothing added', raw_fruit: 'Fresh fruit', raw_salad: 'Raw salad', moju_fried: 'Moju (fried)', roti: 'Roti', sour_curry: 'Sour curry' };
+const PREP_LABEL = { as_is: 'Eat as it is', plain: 'Plain', plain_boiled: 'Boiled, nothing added', raw_fruit: 'Fresh fruit', raw_salad: 'Raw salad', moju_fried: 'Moju (fried)', roti: 'Roti', sour_curry: 'Sour curry', drink: 'To drink' };
 export const words = s => { const t = String(s).replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
 export const prepLabel = p => PREP_LABEL[p] || words(p);
 const RAW_RULE = { yes: 'Can be eaten raw. Wash well first.', no: 'Cook before eating.', never: 'Never eat this raw. Raw cassava can release cyanide. Peel it and boil it fully with the lid off.', ready: 'Ready to eat as sold.', cook: 'Use in cooked dishes.' };
@@ -111,19 +113,70 @@ export const todayStr = () => { const d = new Date(); return new Date(d - d.getT
 export const addDays = (d, n) => dayStr(dayNo(d) + n);
 export const niceDate = d => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
+// The practice's usual advice. A link stores only the number of a text here, so never change or reorder one: add a new version to the end.
+export const STANDARD = {
+  water: ['2 to 3 litres a day'],
+  oil: ['2 to 3 teaspoons a day'],
+  exercise: ['At least 150 to 300 minutes a week of moderate activity, such as brisk walking, dancing or cycling on level ground, or 75 to 150 minutes a week of vigorous activity, such as running.'],
+  avoid: ['1. Sugary foods and drinks: limit as much as possible\nSoft drinks, sweetened fruit juices, energy drinks, cakes, sweets, chocolates, desserts, and tea or coffee with a lot of sugar\n2. Refined carbohydrates: reduce the portion size\nWhite bread, buns, pastries, rolls, biscuits, cookies, other foods made mainly with refined flour, and large portions of white rice\n3. Highly processed foods: avoid\nChips, instant noodles, fast food, processed snacks and fried foods\n4. Foods high in unhealthy fats: limit\nDeep-fried foods, foods that contain trans fat, too much butter or margarine, and frequent fatty processed meats'],
+  special: ['Follow the portion sizes strictly.\nEat slowly and mindfully.\nStay consistent rather than perfect.\nAvoid herbal or unknown medicines.']
+};
+export const GUIDE_TEXTS = Object.keys(STANDARD);
+export const CONSIDER = ['Have your three main meals on time in small portions. Do not skip any meal.', 'Eat less salt.', 'Eat fruit rather than drinking fruit juice.', 'Choose small fish such as herrings (salaya), hurulla, salmon, handella and sprats.', 'Add garlic often when you cook.', 'Watch for changes in your weight.', 'Have 2 to 3 healthy snacks as well as the 3 main meals.', 'Avoid cooking with a lot of oil. Bake, grill or microwave instead.', 'Exercise regularly for about 45 minutes: brisk walking, jogging, swimming or cycling.', 'Manage stress. It can affect your blood sugar level.', 'Sleep well. Lack of sleep can increase insulin resistance.'];
+export const PLATE = { n: ['Carbohydrate', 'Protein', 'Fat'], d: ['Non-starchy vegetables', 'Protein', 'Carbohydrate'] };
+export const optsOf = (plan, meal) => plan.opts?.[meal] || [];
+/** Meals that hold a food or a written option, in the order of the day. */
+export const mealsUsed = plan => ORDER.filter(n => optsOf(plan, n).length || plan.items.some(i => i.kind !== 2 && i.meal === n));
+export const MAX_ITEMS = 250, MAX_OPTS = 9, OPT_TEXT = { title: 120, text: 1500, prep: 1000, note: 600 };
+const mins = t => { const [a, b] = t.split(':').map(Number); return a * 60 + b; }, clock = n => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+
 export function pack(plan) {
-  const items = plan.items.map(i => { const a = [i.code, i.kind, i.meal ?? -1, Math.round(i.qty * 100), UNITS.indexOf(i.unit), i.freq, PREPS.indexOf(i.prep), CUTS.indexOf(i.cut), i.group || 0]; if (i.note) a.push(i.note); return a; });
-  return JSON.stringify([1, dayNo(plan.date), dayNo(plan.until), plan.conds || '', plan.note || '', items, Math.max(0, LANGS.findIndex(l => l[0] === plan.lang))]);
+  const g = plan.guide, opts = ORDER.flatMap(n => optsOf(plan, n).map(o => [n, o.title || '', o.text || '', o.prep || '', o.note || '', o.picks || ''])), v2 = opts.length > 0 || !!g || plan.items.length > 80;
+  const items = plan.items.map(i => { const a = [i.code, i.kind, i.meal ?? -1, Math.round(i.qty * 100), UNITS.indexOf(i.unit), i.freq, PREPS.indexOf(i.prep), CUTS.indexOf(i.cut), i.group || 0], opt = v2 && i.kind !== 2 && i.opt || 0; if (i.note || opt) a.push(i.note || ''); if (opt) a.push(opt); return a; });
+  const out = [v2 ? 2 : 1, dayNo(plan.date), dayNo(plan.until), plan.conds || '', plan.note || '', items, Math.max(0, LANGS.findIndex(l => l[0] === plan.lang))];
+  // Version 2 adds options and guidelines. Older copies of this page refuse it, because they would show every option as one big meal.
+  if (v2) out.push(opts, g ? [g.kcal || 0, g.plate || 0, Object.entries(g.times || {}).map(([n, t]) => [Number(n), mins(t[0]), mins(t[1])]), GUIDE_TEXTS.map(k => STANDARD[k].indexOf(g[k]) + 1 || g[k] || ''), (g.checks || []).reduce((n, i) => n | 1 << i, 0)] : 0);
+  return JSON.stringify(out);
 }
 const int = (v, lo, hi) => { if (!Number.isInteger(v) || v < lo || v > hi) throw new Error('bad link'); return v; };
 const str = (v, max) => { if (typeof v !== 'string' || v.length > max) throw new Error('bad link'); return v; };
-export function unpack(text) {
-  const a = JSON.parse(text);
-  if (!Array.isArray(a) || a[0] !== 1 || !Array.isArray(a[5]) || a[5].length > 80) throw new Error('bad link');
-  const conds = str(a[3], 4); if (!/^[kdbw]*$/.test(conds)) throw new Error('bad link');
-  return { date: dayStr(int(a[1], 20000, 40000)), until: dayStr(int(a[2], 20000, 40000)), conds, note: str(a[4], 600), lang: LANGS[a[6] === undefined ? 0 : int(a[6], 0, LANGS.length - 1)][0],
-    items: a[5].map(i => ({ code: int(i[0], 1, 99999), kind: int(i[1], 0, 2), meal: int(i[2], -1, MEALS.length - 1), qty: int(i[3], 1, 200000) / 100, unit: UNITS[int(i[4], 0, UNITS.length - 1)], freq: int(i[5], 0, FREQ.length - 1), prep: PREPS[int(i[6], -1, PREPS.length - 1)] || null, cut: CUTS[int(i[7], -1, CUTS.length - 1)] || null, group: int(i[8], 0, 5), note: i[9] === undefined ? '' : str(i[9], 200) })) };
+const arr = (v, max) => { if (!Array.isArray(v) || v.length > max) throw new Error('bad link'); return v; };
+function readGuide(a) {
+  if (!a) return null;
+  arr(a, 9); const g = { kcal: int(a[0], 0, 20000), plate: null, times: {}, checks: CONSIDER.map((_, i) => i).filter(i => int(a[4], 0, 2 ** CONSIDER.length - 1) >> i & 1) };
+  if (a[1]) { arr(a[1], 4); if (a[1][0] !== 'n' && a[1][0] !== 'd') throw new Error('bad link'); g.plate = [a[1][0], ...[1, 2, 3].map(i => int(a[1][i], 0, 100))]; }
+  arr(a[2], MEALS.length).forEach(t => { g.times[int(t[0], 0, MEALS.length - 1)] = [clock(int(t[1], 0, 1439)), clock(int(t[2], 0, 1439))]; });
+  arr(a[3], 9); GUIDE_TEXTS.forEach((k, i) => { const v = a[3][i]; g[k] = typeof v === 'number' ? STANDARD[k][int(v, 1, STANDARD[k].length) - 1] : str(v, 1500); });
+  return g;
 }
+export function unpack(text) {
+  const a = JSON.parse(text), v2 = a[0] === 2;
+  if (!Array.isArray(a) || (a[0] !== 1 && !v2)) throw new Error('bad link');
+  arr(a[5], v2 ? MAX_ITEMS : 80);
+  const conds = str(a[3], 4); if (!/^[kdbw]*$/.test(conds)) throw new Error('bad link');
+  const opts = {};
+  if (v2) arr(a[7], MEALS.length * MAX_OPTS).forEach(o => { const n = int(o[0], 0, MEALS.length - 1), picks = str(o[5], 8); if (!/^\d*$/.test(picks)) throw new Error('bad link'); arr(opts[n] ??= [], MAX_OPTS - 1).push({ title: str(o[1], OPT_TEXT.title), text: str(o[2], OPT_TEXT.text), prep: str(o[3], OPT_TEXT.prep), note: str(o[4], OPT_TEXT.note), picks }); });
+  return { date: dayStr(int(a[1], 20000, 40000)), until: dayStr(int(a[2], 20000, 40000)), conds, note: str(a[4], 600), lang: LANGS[a[6] === undefined ? 0 : int(a[6], 0, LANGS.length - 1)][0], opts, guide: v2 ? readGuide(a[8]) : null,
+    items: a[5].map(i => ({ code: int(i[0], 1, 99999), kind: int(i[1], 0, 2), meal: int(i[2], -1, MEALS.length - 1), qty: int(i[3], 1, 200000) / 100, unit: UNITS[int(i[4], 0, UNITS.length - 1)], freq: int(i[5], 0, FREQ.length - 1), prep: PREPS[int(i[6], -1, PREPS.length - 1)] || null, cut: CUTS[int(i[7], -1, CUTS.length - 1)] || null, group: int(i[8], 0, 8), note: i[9] === undefined ? '' : str(i[9], 200), opt: i[10] === undefined ? 0 : int(i[10], 0, opts[i[2]]?.length || 0) })) };
+}
+/** Splits the foods of one meal option into single foods and "choose N" groups, in their first order. */
+export function grouped(list, picks = '') {
+  const out = [], seen = new Set();
+  for (const x of list) {
+    const it = x.i || x, g = it.group ? list.filter(y => (y.i || y).group === it.group) : [x];
+    if (g.length < 2) out.push({ pick: 0, list: [x] });
+    else if (!seen.has(it.group)) { seen.add(it.group); out.push({ pick: Math.min(Math.max(1, Number(picks[it.group - 1]) || 1), g.length), list: g }); }
+  }
+  return out;
+}
+async function squeeze(bytes, Kind, max) {
+  const reader = new Blob([bytes]).stream().pipeThrough(new Kind('gzip')).getReader(), parts = []; let n = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; n += value.length; if (n > max) { reader.cancel(); throw new Error('bad link'); } parts.push(value); }
+  const out = new Uint8Array(n); n = 0; for (const p of parts) { out.set(p, n); n += p.length; } return out;
+}
+/** Long plans are compressed so that they fit in a message and a QR code. */
+async function toBytes(text) { const raw = enc.encode(text); return raw.length > 700 && globalThis.CompressionStream ? squeeze(raw, CompressionStream, 1e6) : raw; }
+async function fromBytes(u8) { return dec.decode(u8[0] === 31 && u8[1] === 139 ? await squeeze(u8, DecompressionStream, 3e5) : u8); }
 const enc = new TextEncoder(), dec = new TextDecoder();
 async function key(pass, salt) {
   const k = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
@@ -139,15 +192,15 @@ export async function unlock(code, pass) {
 }
 /** #p= plain, #s= signed, #x= encrypted (the text inside may be signed). `sign` turns a payload into payload.signature. */
 export async function toHash(plan, pass, sign) {
-  const t = pack(plan), body = sign ? await sign(b64(enc.encode(t))) : t;
+  const t = b64(await toBytes(pack(plan))), body = sign ? await sign(t) : t;
   if (pass) return '#x=' + await lock(body, pass);
-  return sign ? '#s=' + body : '#p=' + b64(enc.encode(t));
+  return (sign ? '#s=' : '#p=') + body;
 }
 /** Reads a link. Returns the plan and the text whose signature should be checked. */
 export async function fromHash(hash, pass) {
   const kind = hash.slice(1, 2), rest = hash.slice(3), text = kind === 'x' ? await unlock(rest, pass) : rest;
   if (kind === 'x' && text.startsWith('[')) return { plan: unpack(text), signed: '' };
-  return { plan: unpack(dec.decode(unb64(text.split('.')[0]))), signed: kind === 'p' ? '' : text };
+  return { plan: unpack(await fromBytes(unb64(text.split('.')[0]))), signed: kind === 'p' ? '' : text };
 }
 
 // ---------- patient view, also used for the builder preview ----------
@@ -173,7 +226,7 @@ function foodRow(item, food, at, ctx) {
   return h('div', { class: 'row k' + item.kind }, h('details', {},
     h('summary', {}, h('span', { class: 'pic' + (avoid ? ' no' : '') }, pic || (avoid ? h('span', { class: 'cross' }) : portionPicture(item.qty, item.unit)), avoid && pic && h('span', { class: 'cross over', 'aria-hidden': 'true' })),
       h('span', { class: 'what' }, h('strong', {}, L.name(food)), L.alt(food) && h('span', { class: 'si' }, L.alt(food)),
-        !avoid && h('span', { class: 'amt' }, pic && h('span', { class: 'mini', 'aria-hidden': 'true' }, portionPicture(item.qty, item.unit)), portion), !avoid && h('span', { class: 'how' }, [how, L.freq(item.freq)].filter(Boolean).join('. ')),
+        !avoid && h('span', { class: 'amt' }, pic && h('span', { class: 'mini', 'aria-hidden': 'true' }, portionPicture(item.qty, item.unit)), portion), !avoid && h('span', { class: 'how' }, [how, (item.freq > 0 || !item.opt) && L.freq(item.freq)].filter(Boolean).join('. ')),
         item.kind === 1 && h('span', { class: 'lim' }, L.t('Limit this food. Do not eat more than shown.')), item.note && h('span', { class: 'note' }, item.note)), h('span', { class: 'chev', 'aria-hidden': 'true' })), body), tick);
 }
 /** `trust` is 'ok', 'off' (no key published yet) or undefined for the builder preview. `done` tracks today's ticks. */
@@ -185,16 +238,17 @@ export function renderPlan(plan, data, { lang = plan.lang || 'en', trust, done }
   const contact = num ? h('a', { class: 'btn', href: `https://wa.me/${num}`, rel: 'noopener noreferrer', target: '_blank' }, L.t('Message your dietitian')) : null;
   const all = plan.items.map((i, at) => ({ i, at })), eat = all.filter(x => x.i.kind !== 2), no = all.filter(x => x.i.kind === 2);
   const row = ({ i, at }) => foodRow(i, map.get(i.code), at, ctx);
-  const meals = MEALS.map((_, n) => [n, eat.filter(x => x.i.meal === n)]).filter(x => x[1].length);
-  const section = ([n, list]) => {
-    const out = [], seen = new Set();
-    for (const x of list) {
-      const g = x.i.group && list.filter(y => y.i.group === x.i.group);
-      if (!g || g.length < 2) out.push(row(x));
-      else if (!seen.has(x.i.group)) { seen.add(x.i.group); out.push(h('div', { class: 'swap' }, h('p', { class: 'swap-h' }, L.t('Choose only one of these')), g.map(row))); }
-    }
-    return h('section', { id: 'meal' + n, class: 'meal' }, h('h2', {}, L.meal(n)), out);
+  const meals = mealsUsed(plan), many = meals.some(n => optsOf(plan, n).length > 1);
+  const foodsIn = (n, o) => eat.filter(x => x.i.meal === n && (x.i.opt || 0) === o);
+  const rows = (list, picks) => grouped(list, picks).map(g => g.pick ? h('div', { class: 'swap' }, h('p', { class: 'swap-h' }, L.pick(g.pick)), g.list.map(row)) : row(g.list[0]));
+  const option = (n, o, k) => [o.text && h('p', { class: 'lines' }, o.text), rows(foodsIn(n, k + 1), o.picks), o.prep && h('div', { class: 'recipe' }, h('h4', {}, L.t('How to prepare it')), h('p', { class: 'lines' }, o.prep)), o.note && h('div', { class: 'tip' }, h('strong', {}, L.t('Notes')), h('p', { class: 'lines' }, o.note))];
+  const section = n => {
+    const opts = optsOf(plan, n), time = plan.guide?.times?.[n], all = foodsIn(n, 0);
+    return h('section', { id: 'meal' + n, class: 'meal' }, h('h2', {}, L.meal(n), time && h('span', { class: 'when' }, L.t('{a} to {b}', { a: L.time(time[0]), b: L.time(time[1]) }))), rows(all),
+      opts.length === 1 ? h('div', { class: 'opt one' }, opts[0].title && h('h3', {}, opts[0].title), option(n, opts[0], 0)) : opts.length > 1 && [h('p', { class: 'pickone' }, L.t(all.length ? 'With the foods above, choose one option' : 'Choose one option')), opts.map((o, k) => h('details', { class: 'opt', open: k === 0 }, h('summary', {}, h('span', {}, h('small', {}, L.t('Option {n}', { n: k + 1 })), o.title && h('strong', {}, o.title)), h('span', { class: 'chev', 'aria-hidden': 'true' })), option(n, o, k)))]);
   };
+  // With options, a day is counted in meals, because nobody eats every food in the plan.
+  const units = many ? meals.map(n => eat.filter(x => x.i.meal === n).map(x => x.at)).filter(u => u.length) : eat.map(x => [x.at]);
   return h('div', { class: 'plan', lang },
     (draft || trust === 'off') && h('p', { class: 'test', role: 'note' }, h('strong', {}, L.t('Test version. Do not follow this plan.')), ' ', L.t(draft ? 'Some foods here are not approved by the dietitian yet.' : 'The sender of this plan could not be checked.')),
     ended && h('p', { class: 'test', role: 'note' }, h('strong', {}, L.t('This plan ended on {d}.', { d: L.date(plan.until) })), ' ', L.t('Contact your dietitian for a new one.')),
@@ -202,13 +256,28 @@ export function renderPlan(plan, data, { lang = plan.lang || 'en', trust, done }
       h('p', { class: 'by' }, trust === 'ok' ? [h('span', { class: 'okmark', 'aria-hidden': 'true' }), L.t('Checked: this plan is from {n}.', { n: cfg.dietitian_name })] : L.t('From {n}', { n: cfg.dietitian_name }))),
     plan.note && h('p', { class: 'pnote' }, plan.note),
     L.si && h('p', { class: 'pnote quiet' }, L.t('Some details below are only in English.')),
-    meals.length > 1 && h('nav', { class: 'chips', 'aria-label': L.t('Meals') }, meals.map(([n]) => h('button', { type: 'button', onclick: e => e.target.closest('.plan').querySelector('#meal' + n).scrollIntoView({ block: 'start' }) }, L.meal(n)))),
-    done && eat.length > 0 && done.meter(eat.length, L),
+    meals.length > 1 && h('nav', { class: 'chips', 'aria-label': L.t('Meals') }, meals.map(n => h('button', { type: 'button', onclick: e => e.target.closest('.plan').querySelector('#meal' + n).scrollIntoView({ block: 'start' }) }, L.meal(n)))),
+    done && units.length > 0 && done.meter(units, L, many),
     meals.map(section),
     no.length > 0 && h('section', { class: 'meal no' }, h('h2', {}, L.t('Do not eat these')), no.map(row)),
+    guideView(plan.guide, L),
     h('section', { class: 'measure' }, h('h2', {}, L.t('How to measure')), h('div', { class: 'mgrid' }, [['cup', '1 cup is a 200 ml tea cup'], ['tbsp', '1 tablespoon is 15 ml'], ['matchbox', 'A matchbox-sized piece is 4 × 3 × 1 cm']].map(([u, t]) => h('div', {}, portionPicture(1, u), h('p', {}, L.t(t)))))),
     h('footer', { class: 'pfoot' }, h('p', {}, h('strong', {}, cfg.dietitian_name)), h('p', {}, cfg.dietitian_title), cfg.registration && h('p', {}, cfg.registration), contact,
       h('p', { class: 'quiet' }, L.t('This plan was made for one person. Do not share it. It does not replace medical care. If you feel unwell, contact your doctor.')), h('p', { class: 'quiet' }, cfg.developer && `App by ${cfg.developer}. `, h('a', { href: BASE + 'credits.html' }, 'Photo credits'))));
+}
+/** A round chart of the meal plate. Percentages are written beside it, so the colours are never the only cue. */
+export function plateChart(plate, L) {
+  const [type, ...v] = plate, names = PLATE[type]; let at = 0;
+  const svg = s('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true', class: 'pie' });
+  v.forEach((p, i) => { if (!p) return; const a = at / 50 * Math.PI, b = (at += p) / 50 * Math.PI; svg.append(p >= 100 ? s('circle', { cx: 50, cy: 50, r: 47, class: 'pie' + i }) : s('path', { d: `M50 50L${50 + 47 * Math.sin(a)} ${50 - 47 * Math.cos(a)}A47 47 0 ${p > 50 ? 1 : 0} 1 ${50 + 47 * Math.sin(b)} ${50 - 47 * Math.cos(b)}Z`, class: 'pie' + i })); });
+  return h('div', { class: 'platebox' }, svg, h('ul', {}, v.map((p, i) => h('li', {}, h('span', { class: 'key pie' + i, 'aria-hidden': 'true' }), `${L.t(names[i])}: ${p}%`))));
+}
+export function guideView(g, L) {
+  if (!g) return null;
+  const block = (title, body) => body && h('div', { class: 'gblock' }, h('h3', {}, L.t(title)), body), text = k => g[k] && h('p', { class: 'lines' }, L.own(g[k]).split('\n').map((x, i) => [i > 0 && '\n', /^\s*\d+\s*\./.test(x) ? h('strong', {}, x) : x]));
+  const daily = [g.kcal > 0 && [L.t('Energy'), `${g.kcal} kcal`], g.water && [L.t('Water'), L.own(g.water)], g.oil && [L.t('Coconut oil'), L.own(g.oil)]].filter(Boolean);
+  const parts = [block('Daily targets', daily.length > 0 && h('dl', {}, daily.map(([a, b]) => h('div', {}, h('dt', {}, a), h('dd', {}, b))))), block('Your plate', g.plate && plateChart(g.plate, L)), block('Things to remember', g.checks?.length > 0 && h('ul', { class: 'dots' }, g.checks.map(i => h('li', {}, L.t(CONSIDER[i]))))), block('Foods to limit or avoid', text('avoid')), block('Exercise', text('exercise')), block('Special instructions', text('special'))].filter(Boolean);
+  return parts.length ? h('section', { class: 'guide' }, h('h2', {}, L.t('Guidelines')), parts) : null;
 }
 /** A plan is a test while any food in it is missing or not approved. */
 export function isDraft(plan, data) { return plan.items.some(i => !data.foods.foods.find(f => f.code === i.code)?.approved_on); }
