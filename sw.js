@@ -1,5 +1,5 @@
 // Change the version when you publish new files.
-const V = 'food-plan-v2';
+const V = 'food-plan-v3';
 const SHELL = ['./', 'index.html', 'builder.html', 'credits.html', 'css/app.css', 'js/theme.js', 'js/core.js', 'js/i18n.js', 'js/sign.js', 'js/patient.js', 'js/builder.js', 'js/credits.js', 'js/vendor-qrcode.js', 'data/foods.json', 'data/config.json', 'fonts/outfit-latin-wght-normal.woff2', 'fonts/playfair-display-latin-wght-normal.woff2', 'fonts/yaldevi-sinhala-wght-normal.woff2', 'manifest.webmanifest', 'icons/icon.svg'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('food-plan-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));

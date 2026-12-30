@@ -12,7 +12,7 @@ A dietitian picks foods, portions and cooking types, then sends one link. The pa
 | Dietitian | Patient |
 |---|---|
 | Allergy and condition warnings on every food and again before sending | Recommended, sometimes and do-not-eat foods, by meal |
-| Daily limits for potassium, sodium, carbohydrate and energy | Portion pictures, cooking steps, and photos once they are added |
+| Daily limits for potassium, sodium, carbohydrate and energy | Portion pictures, food photos and cooking steps |
 | Copy a meal, undo, saved plans, encrypted backups | Daily ticks, shopping list and meal reminders for the phone's calendar |
 | Send by WhatsApp, link or QR code, with an optional passcode | Larger text, dark mode, print or PDF, works offline after the first visit |
 | Signed plans that nobody else can make | English, and Sinhala once it is checked |
@@ -36,7 +36,7 @@ Approvals reach patients only after step 4. Do this on one device, or the last u
 
 ## Photos
 
-There are no food photos yet. Foods without one show their first letter. Photos go in `photos/`, named by food `id`. For a photo from someone else, record its author and licence as `credit` in `data/foods.json`; `credits.html` then lists it.
+65 of the 102 foods have a photo. They come from Pexels ([licence](https://www.pexels.com/license/)). Foods without one show their first letter. Photos go in `photos/`, named by food `id`. For a photo from someone else, record its author and licence as `credit` in `data/foods.json`; `credits.html` then lists it.
 
 To add one, choose a photo for the food in the Library. The app downloads a small `.webp` file. Upload it to the `photos` folder, then publish `foods.json` again. Use photos you took yourself.
 
@@ -54,7 +54,7 @@ To add one, choose a photo for the food in the Library. The app downloads a smal
 
 ## Known gaps
 
-- No food has a photo yet.
+- 37 foods have no photo, mostly Sri Lankan vegetables and dishes. We found no photo that clearly showed the right one.
 - Cooking steps for every item except star fruit are drafts. The dietitian must check each one before approving the food.
 - Potassium totals leave out foods with no known portion weight or cooked value, and say so.
 - Sodium figures do not include salt added while cooking.
