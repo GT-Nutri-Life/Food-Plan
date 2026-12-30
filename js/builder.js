@@ -1,16 +1,19 @@
 import * as C from './core.js';
+import * as K from './sign.js';
+import { LANGS } from './i18n.js';
 const { h, CONDITIONS, MEALS, UNITS, FREQ, KINDS, ALLERGENS } = C;
 const app = document.getElementById('app');
 const LS = { get(k, d) { try { return JSON.parse(localStorage.getItem('foodplan.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('foodplan.' + k, JSON.stringify(v)); return true; } catch { toast('This browser could not save. Check that private browsing is off.'); return false; } } };
-let published, data, tab = 'foods', filter = { q: '', group: '' }, libQ = '', editing = null;
+let published, data, tab = 'foods', filter = { q: '', group: '' }, libQ = '', libTodo = false, editing = null, signer = null;
+const PORTAL = '../Meal-Plan-System/', inPortal = document.documentElement.hasAttribute('data-portal'), MAX = 80;
 let edits = LS.get('edits', {}), saved = LS.get('saved', []);
-const blank = () => ({ label: '', conds: '', allergies: [], date: C.todayStr(), until: C.addDays(C.todayStr(), 30), note: '', items: [] });
+const blank = () => ({ label: '', conds: '', allergies: [], date: C.todayStr(), until: C.addDays(C.todayStr(), 30), note: '', items: [], targets: {}, lang: 'en' });
 let plan = { ...blank(), ...LS.get('current', {}) };
 const keep = () => LS.set('current', plan);
 const condKeys = () => CONDITIONS.filter(c => plan.conds.includes(c.code)).map(c => c.key);
 const foods = () => data.foods.foods, byCode = c => foods().find(f => f.code === c), byId = () => new Map(foods().map(f => [f.id, f]));
 function merge() { const m = new Map(published.foods.foods.map(f => [f.code, f])); Object.values(edits).forEach(f => m.set(f.code, f)); data = { config: published.config, foods: { ...published.foods, foods: [...m.values()] } }; }
-let tt; function toast(t) { const e = document.getElementById('toast'); if (!e) return; e.textContent = t; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 3500); }
+let tt; function toast(t, undo) { const e = document.getElementById('toast'); if (!e) return; e.replaceChildren(t, undo ? h('button', { type: 'button', onclick: () => { e.classList.remove('on'); undo(); } }, 'Undo') : ''); e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), undo ? 7000 : 3500); }
 const GROUPS = { cereal: 'Rice and cereals', starchy: 'Yams and starchy foods', leafy: 'Green leaves', vegetable: 'Vegetables', fruit: 'Fruits', pulse: 'Pulses', fish: 'Fish', meat: 'Meat', egg: 'Eggs', dairy: 'Milk foods', coconut: 'Coconut', nut: 'Nuts and seeds', drink: 'Drinks', meal: 'Cooked meals' };
 const field = (label, control, hint) => { const id = control.id || (control.id = 'f' + Math.random().toString(36).slice(2, 8)); return h('div', { class: 'field' }, h('label', { for: id }, label), control, hint && h('p', { class: 'quiet' }, hint)); };
 const select = (opts, val, on) => { const e = h('select', { onchange: x => on?.(x.target.value) }, opts.map(([v, t]) => h('option', { value: v }, t))); e.value = val ?? ''; return e; };
@@ -18,10 +21,10 @@ const toggle = (label, on, fn) => h('button', { type: 'button', class: 'pill', '
 const RATE = { suitable: 'Suitable', limit: 'Limit', avoid: 'Avoid' };
 
 function draw() {
-  const tabs = [['foods', 'Foods'], ['plan', `Plan (${plan.items.length})`], ['library', 'Library'], ['saved', 'Saved']];
+  const tabs = [['foods', 'Foods'], ['plan', `Plan (${plan.items.length})`], ['library', 'Library'], ['saved', 'Saved'], ['setup', 'Setup']];
   app.replaceChildren(
-    h('header', { class: 'top' }, h('h1', {}, 'Plan builder'), h('nav', { class: 'tabs', 'aria-label': 'Builder' }, tabs.map(([k, t]) => h('button', { type: 'button', 'aria-current': tab === k ? 'page' : null, onclick: () => { tab = k; editing = null; draw(); scrollTo(0, 0); } }, t)))),
-    h('div', { class: 'view' }, { foods: viewFoods, plan: viewPlan, library: viewLibrary, saved: viewSaved }[tab]()),
+    h('header', { class: 'top' }, h('div', { class: 'top-h' }, !inPortal && h('a', { class: 'mark', href: C.BASE + PORTAL, 'aria-label': 'GT Meal Plan System' }, 'GT'), h('h1', {}, 'Food Plan Builder'), !inPortal && h('button', { type: 'button', class: 'moon', 'aria-label': 'Light or dark colours', onclick: () => window.FPTheme.toggle() })), h('nav', { class: 'tabs', 'aria-label': 'Builder' }, tabs.map(([k, t]) => h('button', { type: 'button', 'aria-current': tab === k ? 'page' : null, onclick: () => { tab = k; editing = null; draw(); scrollTo(0, 0); } }, t)))),
+    h('div', { class: 'view v-' + tab }, { foods: viewFoods, plan: viewPlan, library: viewLibrary, saved: viewSaved, setup: viewSetup }[tab]()),
     h('div', { id: 'toast', role: 'status' }));
 }
 
@@ -42,15 +45,21 @@ function marks(f) {
 }
 const matches = (f, q) => !q || `${f.name} ${f.si} ${f.si_script || ''}`.toLowerCase().includes(q.toLowerCase().trim());
 function foodList(box, list, click) {
-  box.replaceChildren(...(list.length ? list.map(f => h('li', {}, h('button', { type: 'button', class: 'food', onclick: () => click(f) }, h('span', { class: 'nm' }, h('strong', {}, f.name), h('span', { class: 'si' }, f.si)), h('span', { class: 'tags' }, marks(f)), plan.items.some(i => i.code === f.code) && tab === 'foods' && h('span', { class: 'in' }, 'In plan')))) : [h('li', { class: 'empty' }, 'No food matches. Try another name, or add it in the Library.')]));
+  box.replaceChildren(...(list.length ? list.map(f => h('li', {}, h('button', { type: 'button', class: 'food', onclick: () => click(f) }, h('span', { class: 'thumb' }, C.photo(f) || h('span', { class: 'nopic', 'aria-hidden': 'true' }, f.name[0])), h('span', { class: 'nm' }, h('strong', {}, f.name), h('span', { class: 'si' }, f.si)), h('span', { class: 'tags' }, marks(f)), plan.items.some(i => i.code === f.code) && tab === 'foods' && h('span', { class: 'in' }, 'In plan')))) : [h('li', { class: 'empty' }, 'No food matches. Try another name, or add it in the Library.')]));
 }
 function viewFoods() {
   const ul = h('ul', { class: 'foods' });
   const run = () => foodList(ul, foods().filter(f => (!filter.group || f.group === filter.group) && matches(f, filter.q)), openAdd);
   const s = h('input', { type: 'search', placeholder: 'Search foods', 'aria-label': 'Search foods', value: filter.q, oninput: e => { filter.q = e.target.value; run(); } });
   run();
-  return [patientBox(), h('div', { class: 'find' }, s, (() => { const e = select([['', 'All groups'], ...Object.entries(GROUPS)], filter.group, v => { filter.group = v; run(); }); e.setAttribute('aria-label', 'Food group'); return e; })()), ul];
+  return [h('div', { class: 'main' }, patientBox(), h('div', { class: 'find' }, s, (() => { const e = select([['', 'All groups'], ...Object.entries(GROUPS)], filter.group, v => { filter.group = v; run(); }); e.setAttribute('aria-label', 'Food group'); return e; })()), ul), sidePlan()];
 }
+// Shown beside the food list on wide screens.
+function sidePlan() {
+  const rows = byMeal().map(([m, l]) => h('div', {}, h('h3', {}, m), h('ul', {}, l.map(i => h('li', {}, byCode(i.code)?.name || 'Unknown food', i.kind !== 2 && h('span', { class: 'quiet' }, C.portionText(i.qty, i.unit)))))));
+  return h('aside', { class: 'side', 'aria-label': 'Current plan' }, h('h2', {}, 'Current plan'), rows.length ? rows : h('p', { class: 'quiet' }, 'Foods you choose appear here.'), plan.items.length > 0 && h('button', { type: 'button', class: 'btn', onclick: () => { tab = 'plan'; draw(); scrollTo(0, 0); } }, 'Review and send'));
+}
+const byMeal = () => [...MEALS.map((m, n) => [m, plan.items.filter(i => i.kind !== 2 && i.meal === n), n]), ['Do not eat', plan.items.filter(i => i.kind === 2), -1]].filter(x => x[1].length);
 function openAdd(f, at = -1) {
   const old = at >= 0 ? plan.items[at] : null, m = byId();
   const it = old ? { ...old } : { code: f.code, kind: 0, meal: 2, qty: f.portion.qty, unit: f.portion.unit, freq: 0, prep: f.preps[0] || null, cut: f.cuts[0] || null, group: 0, note: '' };
@@ -79,6 +88,7 @@ function openAdd(f, at = -1) {
     if (it.kind !== 2 && !(it.qty >= 0.01 && it.qty <= 2000)) { err.textContent = 'Enter an amount between 0.01 and 2000.'; return; }
     if (risky && it.kind !== 2 && !ok) { err.textContent = 'Tick the box to confirm you checked the warning, or choose Avoid.'; return; }
     const list = it.kind === 2 ? [{ ...it, meal: -1, group: 0 }] : [...meals].sort().map(n => ({ ...it, meal: n }));
+    if (!old && plan.items.length + list.length > MAX) { err.textContent = `A plan can hold ${MAX} items. Remove some first.`; return; }
     if (old) plan.items.splice(at, 1, ...list); else plan.items.push(...list);
     keep(); dlg.close(); draw(); toast(`${f.name} ${old ? 'updated' : 'added'}`);
   };
@@ -101,56 +111,82 @@ function totals() {
 const line = i => i.kind === 2 ? 'Do not eat' : [C.portionText(i.qty, i.unit), i.prep && C.prepLabel(i.prep), i.cut && C.words(i.cut), FREQ[i.freq], i.group && `Choose-one group ${'ABCDE'[i.group - 1]}`, i.kind === 1 && 'Limit'].filter(Boolean).join(', ');
 // Checked on every draw, because allergies and conditions can change after a food is added.
 function warnings(i) {
-  if (i.kind === 2) return [];
+  if (i.kind === 2) return plan.items.some(x => x.code === i.code && x.kind !== 2) ? ['This food is also in a meal. Remove one of them.'] : [];
   const f = byCode(i.code), m = byId(), r = C.strictest(f, condKeys(), m), hit = C.allergensIn(f, m).filter(a => plan.allergies.includes(a));
-  return [hit.length > 0 && `Contains ${hit.join(', ')}. This patient is allergic.`, r === 'avoid' && 'Rated “avoid” for this patient’s condition.', r === 'limit' && i.kind === 0 && 'Rated “limit” for this patient’s condition, but shown as recommended.', ...new Set(C.cautionsFor(f, condKeys(), m))].filter(Boolean);
+  return [hit.length > 0 && `Contains ${hit.join(', ')}. This patient is allergic.`, r === 'avoid' && 'Rated “avoid” for this patient’s condition.', r === 'limit' && i.kind === 0 && 'Rated “limit” for this patient’s condition, but shown as recommended.', plan.items.some(x => x !== i && x.code === i.code && x.kind !== 2 && x.meal === i.meal) && 'This food is in this meal twice.', ...new Set(C.cautionsFor(f, condKeys(), m))].filter(Boolean);
+}
+function copyMeal(from, list) {
+  const e = select([['', 'Copy to…'], ...MEALS.map((m, n) => [n, m]).filter(x => x[0] !== from)], '', v => {
+    if (v === '') return; const to = Number(v), add = list.filter(i => !plan.items.some(x => x.code === i.code && x.kind !== 2 && x.meal === to)), before = [...plan.items];
+    if (plan.items.length + add.length > MAX) { e.value = ''; return toast(`A plan can hold ${MAX} items`); }
+    // A choose-one group in the other meal keeps its own letter, so copied foods take a free one.
+    const used = new Set(plan.items.filter(i => i.meal === to).map(i => i.group)), map = {};
+    plan.items.push(...add.map(i => ({ ...i, meal: to, group: i.group && (map[i.group] ??= used.has(i.group) ? [1, 2, 3, 4, 5].find(g => !used.has(g) && !Object.values(map).includes(g)) || 0 : i.group) })));
+    keep(); draw(); toast(add.length ? `${add.length} copied to ${MEALS[to]}` : `Already in ${MEALS[to]}`, add.length ? () => { plan.items = before; keep(); draw(); } : null);
+  });
+  e.setAttribute('aria-label', `Copy ${MEALS[from]} to another meal`); e.className = 'copy'; return e;
+}
+const TARGETS = [['Potassium', 'k', 'mg'], ['Sodium, before added salt', 'na', 'mg'], ['Carbohydrate', 'cho', 'g'], ['Energy', 'kcal', 'kcal']];
+function totalRow([name, k, unit], t) {
+  const [lo, hi] = t.sum[k], max = plan.targets?.[k], over = max && lo > max, near = max && !over && hi > max;
+  return h('div', {}, h('dt', {}, name), h('dd', {}, `${range([lo, hi])} ${unit}`, max && h('span', { class: 'tag ' + (over ? 'bad' : near ? 'mid' : 'ok') }, over ? `Over ${max}` : near ? `May pass ${max}` : `Within ${max}`)));
+}
+function targetBox() {
+  return h('details', { class: 'targets' }, h('summary', {}, 'Set daily limits for this patient'), h('p', { class: 'quiet' }, 'Limits stay on this device. The patient does not see them.'), h('div', { class: 'two' }, TARGETS.map(([n, k, u]) => field(`${n.split(',')[0]} (${u})`, h('input', { type: 'number', min: 0, inputmode: 'numeric', value: plan.targets?.[k] || '', onchange: e => { const v = Number(e.target.value); plan.targets = { ...plan.targets, [k]: v > 0 ? v : undefined }; keep(); draw(); document.querySelector('.targets').open = true; } })))));
 }
 function viewPlan() {
   plan.items = plan.items.filter(i => byCode(i.code));
   if (!plan.items.length) return h('div', { class: 'empty' }, h('h2', {}, 'This plan has no foods yet'), h('p', {}, 'Choose foods first, or open a saved plan.'), h('button', { type: 'button', class: 'btn', onclick: () => { tab = 'foods'; draw(); } }, 'Choose foods'));
-  const row = i => { const at = plan.items.indexOf(i), f = byCode(i.code); return h('li', {}, h('div', {}, h('strong', {}, f.name), h('p', {}, line(i)), i.note && h('p', { class: 'note' }, i.note), warnings(i).map(x => h('p', { class: 'warnbox' }, x))), h('div', { class: 'acts' }, h('button', { type: 'button', class: 'link', onclick: () => openAdd(f, at) }, 'Edit'), h('button', { type: 'button', class: 'link red', onclick: () => { plan.items.splice(at, 1); keep(); draw(); toast(`${f.name} removed`); } }, 'Remove'))); };
+  const row = i => { const at = plan.items.indexOf(i), f = byCode(i.code); return h('li', {}, h('span', { class: 'thumb' }, C.photo(f) || h('span', { class: 'nopic', 'aria-hidden': 'true' }, f.name[0])), h('div', { class: 'grow' }, h('strong', {}, f.name), h('p', {}, line(i)), i.note && h('p', { class: 'note' }, i.note), warnings(i).map(x => h('p', { class: 'warnbox' }, x))), h('div', { class: 'acts' }, h('button', { type: 'button', class: 'link', onclick: () => openAdd(f, at) }, 'Edit'), h('button', { type: 'button', class: 'link red', onclick: () => { const [gone] = plan.items.splice(at, 1); keep(); draw(); toast(`${f.name} removed`, () => { plan.items.splice(at, 0, gone); keep(); draw(); }); } }, 'Remove'))); };
   const t = totals(), res = h('div', { class: 'result', 'aria-live': 'polite' });
   const cp = h('input', { type: 'checkbox', checked: plan.tips !== false, onchange: e => { plan.tips = e.target.checked; keep(); res.replaceChildren(); } });
   const pass = h('input', { type: 'text', autocomplete: 'off', placeholder: 'Leave empty for no passcode', oninput: () => res.replaceChildren() });
   const unapproved = plan.items.map(i => published.foods.foods.find(f => f.code === i.code)).filter(f => !f?.approved_on).length;
-  const out = () => ({ ...plan, conds: plan.tips !== false ? plan.conds : '' });
+  const signed = published.config.signing_keys?.length > 0, test = unapproved || !signed;
+  const out = () => ({ ...plan, lang: LANGS.some(l => l[0] === plan.lang) ? plan.lang : 'en', conds: plan.tips !== false ? plan.conds : '' });
   const risky = plan.items.filter(i => warnings(i).length).length, has = [...CONDITIONS.filter(c => plan.conds.includes(c.code)).map(c => c.label), ...plan.allergies.map(a => `${a} allergy`)];
   const until = h('input', { type: 'date', value: plan.until, min: C.todayStr(), onchange: e => { if (e.target.value) { plan.until = e.target.value; keep(); res.replaceChildren(); } } });
   const make = async () => {
     if (pass.value && pass.value.length < 8) { res.replaceChildren(h('p', { class: 'warn' }, 'Use at least 8 characters for the passcode, or leave it empty.')); return; }
     if (plan.until < C.todayStr()) { res.replaceChildren(h('p', { class: 'warn' }, 'Choose an end date from today onwards.')); return; }
+    if (plan.items.length > MAX) { res.replaceChildren(h('p', { class: 'warn' }, `A plan can hold ${MAX} items. Remove ${plan.items.length - MAX}.`)); return; }
+    const keysLive = published.config.signing_keys?.length > 0;
+    if (keysLive && !K.published(signer, published.config)) { res.replaceChildren(h('p', { class: 'warnbox' }, 'This device does not have the practice’s signing key, so patients’ phones would refuse the plan. Restore the key file first.'), h('button', { type: 'button', class: 'btn', onclick: () => { tab = 'setup'; draw(); scrollTo(0, 0); } }, 'Open Setup')); return; }
     plan.date = C.todayStr(); keep();
-    const url = new URL('index.html', location.href).href + await C.toHash(out(), pass.value || null);
-    const text = `${unapproved ? 'TEST ONLY. Do not follow this plan.\n' : ''}Your food plan from ${data.config.dietitian_name}. Tap the link to see what to eat, how much and how to cook it.\n${url}`;
-    let qr = null; try { const q = qrcode(0, 'L'); q.addData(url); q.make(); const n = q.getModuleCount(), z = Math.max(3, Math.floor(420 / n)), c = h('canvas', { width: (n + 8) * z, height: (n + 8) * z, role: 'img', 'aria-label': 'QR code for this plan' }), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#000'; for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) if (q.isDark(a, b)) x.fillRect((b + 4) * z, (a + 4) * z, z, z); qr = h('details', {}, h('summary', {}, 'Show QR code'), c); } catch { qr = h('p', { class: 'quiet' }, 'This plan is too long for a QR code. Use WhatsApp or copy the link.'); }
-    res.replaceChildren(h('a', { class: 'btn', href: 'https://wa.me/?text=' + encodeURIComponent(text), target: '_blank', rel: 'noopener noreferrer' }, unapproved ? 'Send test link by WhatsApp' : 'Send by WhatsApp'),
-      h('button', { type: 'button', class: 'btn ghost', onclick: async () => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { prompt('Copy this link', url); } } }, 'Copy link'), h('a', { class: 'btn ghost', href: url, target: '_blank', rel: 'noopener' }, 'Open as patient'), pass.value && h('p', { class: 'quiet' }, 'Tell the patient the passcode by phone or in person, not in the same chat.'), qr);
+    const url = C.BASE + await C.toHash(out(), pass.value || null, keysLive ? t => K.sign(t, signer) : null);
+    const text = `${test ? 'TEST ONLY. Do not follow this plan.\n' : ''}Your food plan from ${data.config.dietitian_name}. Tap the link to see what to eat, how much and how to cook it.\n${url}`;
+    let qr = null; try { await qrLib(); const q = window.qrcode(0, 'L'); q.addData(url); q.make(); const n = q.getModuleCount(), z = Math.max(3, Math.floor(420 / n)), c = h('canvas', { width: (n + 8) * z, height: (n + 8) * z, role: 'img', 'aria-label': 'QR code for this plan' }), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#000'; for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) if (q.isDark(a, b)) x.fillRect((b + 4) * z, (a + 4) * z, z, z); qr = h('details', {}, h('summary', {}, 'Show QR code'), c, h('button', { type: 'button', class: 'btn ghost', onclick: () => c.toBlob(b => download('food-plan-qr.png', b)) }, 'Save QR image')); } catch { qr = h('p', { class: 'quiet' }, 'This plan is too long for a QR code. Use WhatsApp or copy the link.'); }
+    res.replaceChildren(h('a', { class: 'btn', href: 'https://wa.me/?text=' + encodeURIComponent(text), target: '_blank', rel: 'noopener noreferrer' }, test ? 'Send test link by WhatsApp' : 'Send by WhatsApp'),
+      h('button', { type: 'button', class: 'btn ghost', onclick: async () => { try { await navigator.clipboard.writeText(url); toast('Link copied'); } catch { prompt('Copy this link', url); } } }, 'Copy link'), h('a', { class: 'btn ghost', href: url, target: '_blank', rel: 'noopener' }, 'Open as patient'), navigator.share && h('button', { type: 'button', class: 'btn ghost', onclick: () => navigator.share({ text }).catch(() => {}) }, 'Share another way'), pass.value && h('p', { class: 'quiet' }, 'Tell the patient the passcode by phone or in person, not in the same chat.'), qr);
   };
   return [
     h('section', { class: 'checks' }, h('p', {}, h('strong', {}, 'Checked for: '), has.length ? has.join(', ') : 'no conditions or allergies chosen', ' ', h('button', { type: 'button', class: 'link', onclick: () => { tab = 'foods'; draw(); scrollTo(0, 0); } }, 'Change')), risky > 0 && h('p', { class: 'warnbox', role: 'note' }, `${risky} of ${plan.items.length} items ${risky === 1 ? 'has a warning' : 'have warnings'} for this patient. Check ${risky === 1 ? 'it' : 'them'} below.`)),
-    [...MEALS.map((m, n) => [m, plan.items.filter(i => i.kind !== 2 && i.meal === n)]), ['Do not eat', plan.items.filter(i => i.kind === 2)]].filter(x => x[1].length).map(([m, l]) => h('section', { class: 'mealbox' }, h('h2', {}, m), h('ul', {}, l.map(row)))),
-    h('section', { class: 'totals' }, h('h2', {}, 'If all of these are eaten in one day'), t.n > 0 && h('dl', {}, [['Potassium', 'k', 'mg'], ['Sodium, before added salt', 'na', 'mg'], ['Carbohydrate', 'cho', 'g'], ['Energy', 'kcal', 'kcal']].map(([a, k, u]) => h('div', {}, h('dt', {}, a), h('dd', {}, `${range(t.sum[k])} ${u}`)))),
-      h('p', { class: t.miss ? 'warnbox' : 'quiet' }, t.miss ? `This total is too low: ${t.miss} of ${t.miss + t.n} foods could not be counted, because their portion weight or cooking type has no published value.` : 'These are estimates from food tables. The patient does not see them.')),
+    byMeal().map(([m, l, n]) => h('section', { class: 'mealbox' }, h('div', { class: 'mealbox-h' }, h('h2', {}, m), n >= 0 && copyMeal(n, l)), h('ul', {}, l.map(row)))),
+    h('section', { class: 'totals' }, h('h2', {}, 'If all of these are eaten in one day'), t.n > 0 && h('dl', {}, TARGETS.map(x => totalRow(x, t))),
+      h('p', { class: t.miss ? 'warnbox' : 'quiet' }, t.miss ? `This total is too low: ${t.miss} of ${t.miss + t.n} foods could not be counted, because their portion weight or cooking type has no published value.` : 'These are estimates from food tables. The patient does not see them.'), targetBox()),
     h('section', { class: 'send' }, h('h2', {}, 'Send the plan'),
       field('Message to the patient', h('textarea', { rows: 3, maxlength: 600, value: plan.note, placeholder: 'Do not write the patient’s name or illness here', oninput: e => { plan.note = e.target.value; keep(); res.replaceChildren(); } })),
-      field('Plan ends on', until), h('label', { class: 'check' }, cp, h('span', {}, 'Include cooking tips for this patient’s condition', h('span', { class: 'quiet' }, 'The link then carries a one-letter code for each condition.'))), field('Passcode', pass, 'With a passcode, the link cannot be read without it.'),
+      h('div', { class: 'two' }, field('Plan ends on', until), field('Language it opens in', select(LANGS, plan.lang || 'en', v => { plan.lang = v; keep(); res.replaceChildren(); }))), plan.lang === 'si' && !data.config.sinhala_checked && h('p', { class: 'quiet' }, 'Sinhala shows only on test plans until a native reader has checked it. See Setup.'), h('label', { class: 'check' }, cp, h('span', {}, 'Include cooking tips for this patient’s condition', h('span', { class: 'quiet' }, 'The link then carries a one-letter code for each condition.'))), field('Passcode', pass, 'With a passcode, the link cannot be read without it.'),
+      !signed && h('p', { class: 'warnbox' }, 'Plans are not signed yet, so patients see “Test version”. Create the signing key in Setup.'),
       unapproved > 0 && h('p', { class: 'warnbox' }, `${unapproved} of ${plan.items.length} items are not approved in the published food list. The patient page will say “Test version. Do not follow this plan.”`),
       risky > 0 && h('p', { class: 'warnbox' }, `${risky} ${risky === 1 ? 'item has an allergy or condition warning' : 'items have allergy or condition warnings'}. Check the list above before you send.`),
       h('div', { class: 'acts wide' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => preview(out()) }, 'Preview'), h('button', { type: 'button', class: 'btn', onclick: make }, 'Create link')), res),
     h('section', { class: 'keepbox' }, h('h2', {}, 'Keep a copy on this device'), field('Name for this plan', h('input', { type: 'text', maxlength: 60, value: plan.label, placeholder: 'For example, Diabetes vegetarian', oninput: e => { plan.label = e.target.value; keep(); } }), 'Only you see this name. It is never put in the link.'),
       h('div', { class: 'acts wide' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => { if (!plan.label.trim()) return toast('Give the plan a name first'); const at = saved.findIndex(s => s.label === plan.label); const c = structuredClone(plan); at >= 0 ? saved.splice(at, 1, c) : saved.unshift(c); if (LS.set('saved', saved)) toast('Plan saved on this device'); } }, 'Save plan'), h('button', { type: 'button', class: 'btn ghost', onclick: () => { if (confirm('Clear this plan and start a new one?')) { plan = blank(); keep(); tab = 'foods'; draw(); } } }, 'Start a new plan')))];
 }
-function preview(p) { const d = h('dialog', { class: 'sheet tall', 'aria-label': 'Preview' }, h('div', { class: 'sheet-h' }, h('h2', {}, 'What the patient sees'), h('button', { type: 'button', class: 'btn ghost', onclick: () => d.close() }, 'Close')), h('div', { class: 'sheet-b patient' }, C.renderPlan(p, data, { preview: true }))); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); }
+function preview(p) { const d = h('dialog', { class: 'sheet tall', 'aria-label': 'Preview' }, h('div', { class: 'sheet-h' }, h('h2', {}, 'What the patient sees'), h('button', { type: 'button', class: 'btn ghost', onclick: () => d.close() }, 'Close')), h('div', { class: 'sheet-b patient' }, C.renderPlan(p, data))); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal(); }
 
 // ---------- library ----------
+let qrWait; const qrLib = () => window.qrcode ? Promise.resolve() : qrWait ??= new Promise((ok, no) => { document.head.append(h('script', { src: C.BASE + 'js/vendor-qrcode.js', onload: ok, onerror: no })); });
+
 function viewLibrary() {
   if (editing) return editor(editing);
-  const ul = h('ul', { class: 'foods' }), run = () => foodList(ul, foods().filter(f => matches(f, libQ)), f => { editing = structuredClone(f); draw(); scrollTo(0, 0); }); run();
+  const ul = h('ul', { class: 'foods' }), run = () => foodList(ul, foods().filter(f => matches(f, libQ) && (!libTodo || !f.approved_on)), f => { editing = structuredClone(f); draw(); scrollTo(0, 0); }); run();
   const n = Object.keys(edits).length, done = foods().filter(f => f.approved_on).length;
-  return [h('section', {}, h('h2', {}, `${done} of ${foods().length} items approved`), h('p', {}, 'Open a food to check it, write its cooking steps and approve it.'),
+  return [h('section', {}, h('h2', {}, `${done} of ${foods().length} items approved`), h('progress', { max: foods().length, value: done, 'aria-label': 'Foods approved' }), h('p', {}, 'Open a food to check it, correct its cooking steps and approve it. All text and steps are drafts until you approve them.'),
     n > 0 && h('div', { class: 'warnbox' }, h('p', {}, `${n} ${n === 1 ? 'change is' : 'changes are'} only on this device. Patients see them after foods.json is replaced on the website.`), h('button', { type: 'button', class: 'btn', onclick: () => { download('foods.json', '{"version":1,"updated":"' + C.todayStr() + '","foods":[\n' + foods().map(f => JSON.stringify(f)).join(',\n') + '\n]}\n'); toast('foods.json downloaded'); } }, 'Download foods.json'), ' ', h('button', { type: 'button', class: 'link red', onclick: () => { if (confirm('Delete all changes on this device that are not published?')) { edits = {}; LS.set('edits', edits); merge(); draw(); } } }, 'Delete these changes')),
     h('button', { type: 'button', class: 'btn ghost', onclick: () => { const code = Math.max(1000, ...foods().map(f => f.code)) + 1; editing = { code, id: 'custom_' + code, kind: 'food', name: '', si: '', si_script: '', group: 'vegetable', raw: 'no', preps: ['curry'], cuts: ['pieces'], portion: { qty: 0.5, unit: 'cup' }, serving: null, nutrients: {}, allergens: [], about: '', choose: '', steps: {}, tips: {}, ratings: Object.fromEntries(CONDITIONS.map(c => [c.key, null])), cautions: {}, data_flags: [], photo: false, approved_by: null, approved_on: null }; draw(); scrollTo(0, 0); } }, 'Add a new food')),
-    h('div', { class: 'find' }, h('input', { type: 'search', 'aria-label': 'Search library', placeholder: 'Search the library', value: libQ, oninput: e => { libQ = e.target.value; run(); } })), ul];
+    h('div', { class: 'find' }, h('input', { type: 'search', 'aria-label': 'Search library', placeholder: 'Search the library', value: libQ, oninput: e => { libQ = e.target.value; run(); } }), toggle('Not approved only', libTodo, e => { libTodo = !libTodo; e.currentTarget.setAttribute('aria-pressed', String(libTodo)); run(); })), ul];
 }
 function download(name, content, type = 'application/json') { const u = URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type })); const a = h('a', { href: u, download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); }
 function editor(f) {
@@ -158,10 +194,10 @@ function editor(f) {
   const err = h('p', { class: 'warn', role: 'alert' });
   const stepBox = h('div', {}); const drawSteps = () => stepBox.replaceChildren(...f.preps.map(p => field(`Steps: ${C.prepLabel(p)}`, h('textarea', { rows: 4, value: (f.steps[p] || []).join('\n'), placeholder: 'One step on each line', oninput: e => { const l = e.target.value.split('\n').map(x => x.trim()).filter(Boolean); if (l.length) f.steps[p] = l; else delete f.steps[p]; } })))); drawSteps();
   const multi = (all, key, lab, after) => h('div', { class: 'pills' }, all.map(p => toggle(lab(p), f[key].includes(p), e => { f[key] = f[key].includes(p) ? f[key].filter(x => x !== p) : [...f[key], p]; e.currentTarget.setAttribute('aria-pressed', String(f[key].includes(p))); after?.(); })));
-  const photo = h('input', { type: 'file', accept: 'image/*', onchange: async e => { const file = e.target.files[0]; if (!file) return; try { const b = await createImageBitmap(file), z = Math.min(1, 900 / Math.max(b.width, b.height)), c = h('canvas', { width: Math.round(b.width * z), height: Math.round(b.height * z) }); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); c.toBlob(x => { if (x?.type !== 'image/webp') return toast('This browser cannot make the photo file. Use Chrome on Android or a computer.'); download(`${f.id}.webp`, x); f.photo = true; toast('Photo file downloaded. Put it in the photos folder.'); }, 'image/webp', 0.8); } catch { toast('That photo could not be opened. Try a JPG or PNG.'); } } });
+  const photo = h('input', { type: 'file', accept: 'image/*', onchange: async e => { const file = e.target.files[0]; if (!file) return; try { const b = await createImageBitmap(file), z = Math.min(1, 900 / Math.max(b.width, b.height)), c = h('canvas', { width: Math.round(b.width * z), height: Math.round(b.height * z) }); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); c.toBlob(x => { if (x?.type !== 'image/webp') return toast('This browser cannot make the photo file. Use Chrome on Android or a computer.'); download(`${f.id}.webp`, x); f.photo = true; delete f.credit; toast('Photo file downloaded. Put it in the photos folder.'); }, 'image/webp', 0.8); } catch { toast('That photo could not be opened. Try a JPG or PNG.'); } } });
   const ap = h('input', { type: 'checkbox', checked: !!f.approved_on });
   const k = Object.entries(f.nutrients || {}).filter(([, v]) => v.k).map(([p, v]) => `${C.prepLabel(p)}: ${range(v.k)} mg`).join('. ');
-  return h('section', { class: 'editor' }, h('button', { type: 'button', class: 'link', onclick: () => { editing = null; draw(); } }, 'Back to library'), h('h2', {}, f.name || 'New food'),
+  return h('section', { class: 'editor' }, h('button', { type: 'button', class: 'link', onclick: () => { editing = null; draw(); } }, 'Back to library'), h('h2', {}, f.name || 'New food'), C.photo(f, 'big'), f.credit && h('p', { class: 'quiet' }, `Photo: ${f.credit.by}, ${f.credit.lic}`),
     text('name', 'English name'), text('si', 'Sinhala name in English letters'), text('si_script', 'Sinhala name'), field('Group', select(Object.entries(GROUPS), f.group, v => { f.group = v; })),
     h('p', { class: 'quiet' }, k ? `Potassium per 100 g. ${k}.` : 'No potassium value for this food yet.'),
     text('about', 'What it is', 2), text('choose', 'How to choose it', 2),
@@ -171,14 +207,17 @@ function editor(f) {
     CONDITIONS.map(c => h('fieldset', { class: 'cond' }, h('legend', {}, c.label), f.cautions?.[c.key] && h('p', { class: 'warnbox' }, f.cautions[c.key]), field('Rating', select([['', 'Not rated'], ['suitable', 'Suitable'], ['limit', 'Limit'], ['avoid', 'Avoid']], f.ratings[c.key] || '', v => { f.ratings[c.key] = v || null; })), field('Cooking tip', h('textarea', { rows: 2, maxlength: 400, value: f.tips[c.key] || '', oninput: e => { if (e.target.value.trim()) f.tips[c.key] = e.target.value.trim(); else delete f.tips[c.key]; } })))),
     field('Photo', photo, 'The app makes a small file to put in the photos folder. Use your own photos.'),
     h('label', { class: 'check approve' }, ap, h('span', {}, 'I have checked everything on this page and approve it for patients')), err,
-    h('button', { type: 'button', class: 'btn', onclick: () => {
-      if (!f.name.trim()) { err.textContent = 'Enter an English name.'; return; }
-      if (!f.preps.length) { err.textContent = 'Choose at least one cooking type.'; return; }
-      if (ap.checked && f.kind === 'food' && CONDITIONS.some(c => !f.ratings[c.key])) { err.textContent = 'Rate the food for all four conditions before you approve it.'; return; }
-      if (ap.checked && f.kind === 'dish' && CONDITIONS.some(c => !f.ratings[c.key])) { err.textContent = 'Rate the meal for all four conditions before you approve it.'; return; }
-      for (const p of Object.keys(f.steps)) if (!f.preps.includes(p)) delete f.steps[p];
-      f.approved_on = ap.checked ? C.todayStr() : null; f.approved_by = ap.checked ? data.config.dietitian_name : null;
-      edits[f.code] = f; if (!LS.set('edits', edits)) return; merge(); editing = null; draw(); toast(ap.checked ? `${f.name} approved` : `${f.name} saved, not approved`); } }, 'Save food'));
+    h('div', { class: 'acts wide' }, h('button', { type: 'button', class: 'btn', onclick: () => save(false) }, 'Save food'), h('button', { type: 'button', class: 'btn ghost', onclick: () => save(true) }, 'Save and open next')));
+  function save(next) {
+    if (!f.name.trim()) { err.textContent = 'Enter an English name.'; return; }
+    if (!f.preps.length) { err.textContent = 'Choose at least one cooking type.'; return; }
+    if (ap.checked && CONDITIONS.some(c => !f.ratings[c.key])) { err.textContent = `Rate the ${f.kind === 'dish' ? 'meal' : 'food'} for all four conditions before you approve it.`; return; }
+    for (const p of Object.keys(f.steps)) if (!f.preps.includes(p)) delete f.steps[p];
+    f.approved_on = ap.checked ? C.todayStr() : null; f.approved_by = ap.checked ? data.config.dietitian_name : null;
+    edits[f.code] = f; if (!LS.set('edits', edits)) return; merge();
+    const list = foods(), at = list.findIndex(x => x.code === f.code), after = [...list.slice(at + 1), ...list.slice(0, at)].find(x => !x.approved_on);
+    editing = next && after ? structuredClone(after) : null; draw(); scrollTo(0, 0); toast(ap.checked ? `${f.name} approved` : `${f.name} saved, not approved`);
+  }
 }
 
 // ---------- saved ----------
@@ -191,5 +230,29 @@ function viewSaved() {
       field('Restore from a backup file', file), h('button', { type: 'button', class: 'btn ghost', onclick: async () => { if (!file.files[0]) return toast('Choose a backup file first'); if (!need()) return; if ((saved.length || Object.keys(edits).length) && !confirm('Replace the plans and food changes on this device with the backup?')) return;
         try { const o = JSON.parse(await file.files[0].text()); const b = JSON.parse(await C.unlock(o.data, pw.value)); if (!Array.isArray(b.saved) || typeof b.edits !== 'object') throw 0; saved = b.saved; edits = b.edits; plan = { ...blank(), ...b.plan }; LS.set('saved', saved); LS.set('edits', edits); keep(); merge(); draw(); toast('Backup restored'); } catch { toast('The backup did not open. Check the file and password.'); } } }, 'Restore'))];
 }
-(async () => { try { published = await C.loadData(); } catch { app.replaceChildren(h('p', { class: 'center' }, 'The food list did not load. Check your internet connection, then refresh this page.')); return; } merge(); draw(); })();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// ---------- setup ----------
+function viewSetup() {
+  const cfg = published.config, live = K.published(signer, cfg), any = cfg.signing_keys?.length > 0, changes = LS.get('config', {}), draft = { ...cfg, ...changes };
+  const pw = h('input', { type: 'password', autocomplete: 'new-password' }), file = h('input', { type: 'file', accept: '.json,application/json' });
+  const long = () => { if (pw.value.length < 12) { toast('Type a key password of at least 12 characters'); pw.focus(); return false; } return true; };
+  const set = (k, v) => { draft[k] = changes[k] = v; LS.set('config', changes); };
+  const text = (k, label, hint, attrs = {}) => field(label, h('input', { type: 'text', value: draft[k] || '', maxlength: 120, ...attrs, onchange: e => set(k, e.target.value.trim()) }), hint);
+  const times = [...(draft.meal_times || ['07:30', '10:00', '12:30', '16:00', '19:30', '21:30'])];
+  const state = live ? ['ok', 'Plans from this device are signed. Patients’ phones check the signature.'] : signer ? ['mid', any ? 'The key on this device is not the published one. Restore the practice’s key file, or publish this one with the button below.' : 'The key is on this device but not published yet. Download config.json below and put it on the website.'] : ['bad', any ? 'This device has no signing key. Restore the practice’s key file to send plans from here.' : 'No signing key yet. Anyone who opens the builder could make a plan in the dietitian’s name.'];
+  return [h('section', {}, h('h2', {}, 'Signing key'), h('p', { class: 'state s-' + state[0] }, state[1]),
+    h('p', {}, 'The key proves that a plan came from the practice. Once it is published, patients’ phones refuse any plan it did not sign. Links you sent before that stop opening, so send those plans again. Keep the key file and its password somewhere safe: they are needed to use another device.'),
+    field('Key password', pw, 'At least 12 characters. It protects the key file and cannot be recovered.'),
+    h('div', { class: 'acts wide' }, !any && h('button', { type: 'button', class: 'btn', onclick: async () => { if (!long()) return; if (signer && !confirm('Replace the key on this device?')) return; const o = await K.createKey(pw.value); signer = o.rec; download('food-plan-signing-key.json', o.file); draw(); toast('Key made. Keep the downloaded file safe.'); } }, 'Create signing key')),
+    field('Restore from a key file', file), h('button', { type: 'button', class: 'btn ghost', onclick: async () => { if (!file.files[0]) return toast('Choose the key file first'); try { signer = await K.restoreKey(await file.files[0].text(), pw.value); draw(); toast('Signing key restored'); } catch { toast('The key did not open. Check the file and password.'); } } }, 'Restore key')),
+  h('section', {}, h('h2', {}, 'Practice details'), h('p', { class: 'quiet' }, 'Patients see these after config.json is replaced on the website.'),
+    text('dietitian_name', 'Dietitian’s name'), text('dietitian_title', 'Title'), text('registration', 'Registration'), text('whatsapp_number', 'WhatsApp number', 'With the country code, for example 94771234567. Leave it empty to hide the button.', { inputmode: 'tel' }),
+    h('fieldset', {}, h('legend', {}, 'Times for meal reminders'), h('div', { class: 'two' }, MEALS.map((m, n) => field(m, h('input', { type: 'time', value: times[n], onchange: e => { if (e.target.value) { times[n] = e.target.value; set('meal_times', times); } } }))))),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!draft.sinhala_checked, onchange: e => set('sinhala_checked', e.target.checked) }), h('span', {}, 'A native reader has checked the Sinhala', h('span', { class: 'quiet' }, 'Until then, Sinhala shows only on test plans.'))),
+    h('div', { class: 'acts wide' }, h('button', { type: 'button', class: 'btn', onclick: () => {
+      const num = String(draft.whatsapp_number || '').replace(/\D/g, ''); if (num && !/^[1-9]\d{9,14}$/.test(num)) return toast('Enter the WhatsApp number with its country code, without a leading 0');
+      const keys = cfg.signing_keys || [], add = signer && !live && (!any || confirm('Add this device’s key to the published keys? Only do this if it belongs to the practice.')) ? [signer.pub] : [];
+      download('config.json', JSON.stringify({ ...draft, whatsapp_number: num, signing_keys: [...keys, ...add] }, null, 2) + '\n'); toast('config.json downloaded. Upload it to the data folder.'); } }, 'Download config.json'))),
+  h('section', {}, h('h2', {}, 'How to publish'), h('ol', { class: 'steps' }, h('li', {}, 'Download config.json here, or foods.json from the Library.'), h('li', {}, 'Open the ', h('a', { href: 'https://github.com/GT-Nutri-Life/Food-Plan/upload/main/data', target: '_blank', rel: 'noopener noreferrer' }, 'data folder on GitHub'), ' and drop the file in.'), h('li', {}, 'Choose Commit changes. The website updates after a minute or two.')))];
+}
+(async () => { signer = await K.loadKey(); try { published = await C.loadData(); } catch { app.replaceChildren(h('p', { class: 'center' }, 'The food list did not load. Check your internet connection, then refresh this page.')); return; } merge(); draw(); })();
+if ('serviceWorker' in navigator && !inPortal) navigator.serviceWorker.register(C.BASE + 'sw.js').catch(() => {});

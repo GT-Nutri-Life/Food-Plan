@@ -1,4 +1,7 @@
 // Shared by the patient page and the builder. No network calls except the two JSON files.
+import { speak, LANGS } from './i18n.js';
+// Everything loads from beside this file, so the builder also works when the portal opens it from another folder.
+export const BASE = new URL('../', import.meta.url).href;
 // The lists below are part of the link format: only ever ADD to the end, never reorder.
 export const MEALS = ['Breakfast', 'Mid-morning', 'Lunch', 'Evening snack', 'Dinner', 'Bedtime'];
 export const UNITS = ['cup', 'glass', 'tbsp', 'tsp', 'g', 'ml', 'piece', 'whole', 'slice', 'matchbox', 'handful'];
@@ -33,7 +36,7 @@ const NS = 'http://www.w3.org/2000/svg';
 function s(tag, a, ...kids) { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); e.append(...kids); return e; }
 
 export async function loadData() {
-  const get = async u => { const r = await fetch(u, { cache: 'no-cache' }); if (!r.ok) throw new Error(u); return r.json(); };
+  const get = async u => { const r = await fetch(BASE + u, { cache: 'no-cache' }); if (!r.ok) throw new Error(u); return r.json(); };
   const [foods, config] = await Promise.all([get('data/foods.json'), get('data/config.json')]);
   return { foods, config };
 }
@@ -101,8 +104,8 @@ export function estimate(food, item) {
 }
 
 // ---------- link format ----------
-const b64 = u8 => { let t = ''; for (let i = 0; i < u8.length; i += 8192) t += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
-const unb64 = t => { if (!/^[\w-]+$/.test(t)) throw new Error('bad link'); return Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)); };
+export const b64 = u8 => { let t = ''; for (let i = 0; i < u8.length; i += 8192) t += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+export const unb64 = t => { if (!/^[\w-]+$/.test(t)) throw new Error('bad link'); return Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)); };
 const DAY = 864e5, dayNo = d => Math.round(Date.parse(d + 'T00:00:00Z') / DAY), dayStr = n => new Date(n * DAY).toISOString().slice(0, 10);
 export const todayStr = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 export const addDays = (d, n) => dayStr(dayNo(d) + n);
@@ -110,7 +113,7 @@ export const niceDate = d => new Date(d + 'T00:00:00').toLocaleDateString('en-GB
 
 export function pack(plan) {
   const items = plan.items.map(i => { const a = [i.code, i.kind, i.meal ?? -1, Math.round(i.qty * 100), UNITS.indexOf(i.unit), i.freq, PREPS.indexOf(i.prep), CUTS.indexOf(i.cut), i.group || 0]; if (i.note) a.push(i.note); return a; });
-  return JSON.stringify([1, dayNo(plan.date), dayNo(plan.until), plan.conds || '', plan.note || '', items]);
+  return JSON.stringify([1, dayNo(plan.date), dayNo(plan.until), plan.conds || '', plan.note || '', items, Math.max(0, LANGS.findIndex(l => l[0] === plan.lang))]);
 }
 const int = (v, lo, hi) => { if (!Number.isInteger(v) || v < lo || v > hi) throw new Error('bad link'); return v; };
 const str = (v, max) => { if (typeof v !== 'string' || v.length > max) throw new Error('bad link'); return v; };
@@ -118,7 +121,7 @@ export function unpack(text) {
   const a = JSON.parse(text);
   if (!Array.isArray(a) || a[0] !== 1 || !Array.isArray(a[5]) || a[5].length > 80) throw new Error('bad link');
   const conds = str(a[3], 4); if (!/^[kdbw]*$/.test(conds)) throw new Error('bad link');
-  return { date: dayStr(int(a[1], 20000, 40000)), until: dayStr(int(a[2], 20000, 40000)), conds, note: str(a[4], 600),
+  return { date: dayStr(int(a[1], 20000, 40000)), until: dayStr(int(a[2], 20000, 40000)), conds, note: str(a[4], 600), lang: LANGS[a[6] === undefined ? 0 : int(a[6], 0, LANGS.length - 1)][0],
     items: a[5].map(i => ({ code: int(i[0], 1, 99999), kind: int(i[1], 0, 2), meal: int(i[2], -1, MEALS.length - 1), qty: int(i[3], 1, 200000) / 100, unit: UNITS[int(i[4], 0, UNITS.length - 1)], freq: int(i[5], 0, FREQ.length - 1), prep: PREPS[int(i[6], -1, PREPS.length - 1)] || null, cut: CUTS[int(i[7], -1, CUTS.length - 1)] || null, group: int(i[8], 0, 5), note: i[9] === undefined ? '' : str(i[9], 200) })) };
 }
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -134,56 +137,78 @@ export async function lock(text, pass) {
 export async function unlock(code, pass) {
   const u = unb64(code); return dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(16, 28) }, await key(pass, u.slice(0, 16)), u.slice(28)));
 }
-export async function toHash(plan, pass) { const t = pack(plan); return pass ? '#x=' + await lock(t, pass) : '#p=' + b64(enc.encode(t)); }
-export const fromOpenHash = h => unpack(dec.decode(unb64(h.slice(3))));
+/** #p= plain, #s= signed, #x= encrypted (the text inside may be signed). `sign` turns a payload into payload.signature. */
+export async function toHash(plan, pass, sign) {
+  const t = pack(plan), body = sign ? await sign(b64(enc.encode(t))) : t;
+  if (pass) return '#x=' + await lock(body, pass);
+  return sign ? '#s=' + body : '#p=' + b64(enc.encode(t));
+}
+/** Reads a link. Returns the plan and the text whose signature should be checked. */
+export async function fromHash(hash, pass) {
+  const kind = hash.slice(1, 2), rest = hash.slice(3), text = kind === 'x' ? await unlock(rest, pass) : rest;
+  if (kind === 'x' && text.startsWith('[')) return { plan: unpack(text), signed: '' };
+  return { plan: unpack(dec.decode(unb64(text.split('.')[0]))), signed: kind === 'p' ? '' : text };
+}
 
 // ---------- patient view, also used for the builder preview ----------
-function foodRow(item, food, plan, condKeys) {
+const photoUrl = f => `${BASE}photos/${f.id}.webp`;
+export const photo = (f, cls = '') => f.photo ? h('img', { class: cls, src: photoUrl(f), alt: '', loading: 'lazy', decoding: 'async', width: 160, height: 160, onerror: e => e.target.classList.add('gone') }) : null;
+function foodRow(item, food, at, ctx) {
+  const { L, condKeys, byId, done } = ctx;
   if (!food) return h('div', { class: 'row missing' }, h('p', {}, 'One food in this plan could not be shown. Refresh the page. If it is still missing, contact your dietitian.'));
-  const steps = food.steps?.[item.prep], tips = condKeys.map(c => food.tips?.[c]).filter(Boolean);
-  const avoid = item.kind === 2;
-  const how = [item.prep && prepLabel(item.prep), item.cut && !['as_sold', 'liquid', 'whole_grain', 'flour'].includes(item.cut) && words(item.cut).toLowerCase()].filter(Boolean).join(', ');
+  const steps = food.steps?.[item.prep], tips = condKeys.map(c => food.tips?.[c]).filter(Boolean), avoid = item.kind === 2, has = allergensIn(food, byId);
+  const how = [item.prep && L.prep(item.prep), !L.si && item.cut && !['as_sold', 'liquid', 'whole_grain', 'flour'].includes(item.cut) && words(item.cut).toLowerCase()].filter(Boolean).join(', ');
   const body = h('div', { class: 'more' },
-    food.photo && h('img', { src: `photos/${food.id}.webp`, alt: food.name, loading: 'lazy' }),
+    food.photo && h('figure', {}, h('img', { src: photoUrl(food), alt: L.name(food), loading: 'lazy' }), food.credit && h('figcaption', {}, 'Photo: ', h('a', { href: food.credit.page, target: '_blank', rel: 'noopener noreferrer' }, food.credit.by), `, ${food.credit.lic}`)),
     food.about && h('p', {}, food.about),
-    avoid && tips.length > 0 && tips.map(x => h('p', { class: 'warnbox' }, x)),
-    !avoid && food.choose && [h('h4', {}, 'How to choose it'), h('p', {}, food.choose)],
-    !avoid && steps?.length && [h('h4', {}, `How to prepare it: ${prepLabel(item.prep).toLowerCase()}`), h('ol', {}, steps.map(x => h('li', {}, x)))],
-    !avoid && !steps?.length && h('p', { class: 'quiet' }, 'Cooking steps are not written yet. Ask your dietitian how to prepare this.'),
-    !avoid && tips.length > 0 && [h('h4', {}, 'Cooking tips for you'), tips.map(x => h('p', { class: 'tip' }, x))],
-    !avoid && food.kind === 'food' && RAW_RULE[food.raw] && h('p', { class: food.raw === 'never' ? 'warn' : 'quiet' }, RAW_RULE[food.raw]));
-  return h('details', { class: 'row k' + item.kind },
-    h('summary', {}, avoid ? h('span', { class: 'pic cross', 'aria-hidden': 'true' }) : h('span', { class: 'pic' }, portionPicture(item.qty, item.unit)),
-      h('span', { class: 'what' }, h('strong', {}, food.name), food.si && food.si.toLowerCase() !== food.name.toLowerCase() && h('span', { class: 'si' }, food.si),
-        !avoid && h('span', { class: 'amt' }, portionText(item.qty, item.unit)), !avoid && h('span', { class: 'how' }, [how, FREQ[item.freq]].filter(Boolean).join('. ')),
-        item.kind === 1 && h('span', { class: 'lim' }, 'Limit this food. Do not eat more than shown.'), item.note && h('span', { class: 'note' }, item.note)), h('span', { class: 'chev', 'aria-hidden': 'true' })), body);
+    has.length > 0 && h('p', { class: 'contains' }, L.t('Contains: {x}', { x: has.map(L.allergen).join(', ') })),
+    avoid && tips.map(x => h('p', { class: 'warnbox' }, x)),
+    !avoid && food.choose && [h('h4', {}, L.t('How to choose it')), h('p', {}, food.choose)],
+    !avoid && steps?.length > 0 && [h('h4', {}, `${L.t('How to prepare it')}: ${L.prep(item.prep).toLowerCase()}`), h('ol', {}, steps.map(x => h('li', {}, x)))],
+    !avoid && !steps?.length && h('p', { class: 'quiet' }, L.t('Cooking steps are not written yet. Ask your dietitian how to prepare this.')),
+    !avoid && tips.length > 0 && [h('h4', {}, L.t('Cooking tips for you')), tips.map(x => h('p', { class: 'tip' }, x))],
+    !avoid && food.kind === 'food' && RAW_RULE[food.raw] && h('p', { class: food.raw === 'never' ? 'warn' : 'quiet' }, L.t(RAW_RULE[food.raw])));
+  const portion = L.portion(item.qty, item.unit), pic = photo(food);
+  const tick = done && !avoid && h('button', { type: 'button', class: 'tick', 'aria-pressed': String(done.has(at)), 'aria-label': `${L.t('Mark as eaten today')}: ${L.name(food)}`, onclick: e => e.currentTarget.setAttribute('aria-pressed', String(done.flip(at))) });
+  return h('div', { class: 'row k' + item.kind }, h('details', {},
+    h('summary', {}, h('span', { class: 'pic' + (avoid ? ' no' : '') }, pic || (avoid ? h('span', { class: 'cross' }) : portionPicture(item.qty, item.unit)), avoid && pic && h('span', { class: 'cross over', 'aria-hidden': 'true' })),
+      h('span', { class: 'what' }, h('strong', {}, L.name(food)), L.alt(food) && h('span', { class: 'si' }, L.alt(food)),
+        !avoid && h('span', { class: 'amt' }, pic && h('span', { class: 'mini', 'aria-hidden': 'true' }, portionPicture(item.qty, item.unit)), portion), !avoid && h('span', { class: 'how' }, [how, L.freq(item.freq)].filter(Boolean).join('. ')),
+        item.kind === 1 && h('span', { class: 'lim' }, L.t('Limit this food. Do not eat more than shown.')), item.note && h('span', { class: 'note' }, item.note)), h('span', { class: 'chev', 'aria-hidden': 'true' })), body), tick);
 }
-export function renderPlan(plan, data, { preview = false } = {}) {
-  const map = new Map(data.foods.foods.map(f => [f.code, f])), byId = new Map(data.foods.foods.map(f => [f.id, f])), cfg = data.config;
-  const condKeys = CONDITIONS.filter(c => plan.conds.includes(c.code)).map(c => c.key);
-  const draft = plan.items.some(i => { const f = map.get(i.code); return !f || !f.approved_on; });
-  const ended = todayStr() > plan.until;
+/** `trust` is 'ok', 'off' (no key published yet) or undefined for the builder preview. `done` tracks today's ticks. */
+export function renderPlan(plan, data, { lang = plan.lang || 'en', trust, done } = {}) {
+  const map = new Map(data.foods.foods.map(f => [f.code, f])), byId = new Map(data.foods.foods.map(f => [f.id, f])), cfg = data.config, L = speak(lang);
+  const condKeys = CONDITIONS.filter(c => plan.conds.includes(c.code)).map(c => c.key), ctx = { L, condKeys, byId, done };
+  const draft = isDraft(plan, data), ended = todayStr() > plan.until;
   const num = String(cfg.whatsapp_number || '').replace(/\D/g, '');
-  const contact = num ? h('a', { class: 'btn', href: `https://wa.me/${num}`, rel: 'noopener noreferrer', target: '_blank' }, 'Message your dietitian') : null;
-  const eat = plan.items.filter(i => i.kind !== 2), no = plan.items.filter(i => i.kind === 2);
-  const meals = MEALS.map((m, n) => [m, n, eat.filter(i => i.meal === n)]).filter(x => x[2].length);
-  const section = ([m, n, list]) => {
-    const out = []; const done = new Set();
-    for (const i of list) {
-      if (!i.group) out.push(foodRow(i, map.get(i.code), plan, condKeys));
-      else if (!done.has(i.group)) { done.add(i.group); const g = list.filter(x => x.group === i.group); out.push(g.length < 2 ? foodRow(i, map.get(i.code), plan, condKeys) : h('div', { class: 'swap' }, h('p', { class: 'swap-h' }, 'Choose only one of these'), g.map(x => foodRow(x, map.get(x.code), plan, condKeys)))); }
+  const contact = num ? h('a', { class: 'btn', href: `https://wa.me/${num}`, rel: 'noopener noreferrer', target: '_blank' }, L.t('Message your dietitian')) : null;
+  const all = plan.items.map((i, at) => ({ i, at })), eat = all.filter(x => x.i.kind !== 2), no = all.filter(x => x.i.kind === 2);
+  const row = ({ i, at }) => foodRow(i, map.get(i.code), at, ctx);
+  const meals = MEALS.map((_, n) => [n, eat.filter(x => x.i.meal === n)]).filter(x => x[1].length);
+  const section = ([n, list]) => {
+    const out = [], seen = new Set();
+    for (const x of list) {
+      const g = x.i.group && list.filter(y => y.i.group === x.i.group);
+      if (!g || g.length < 2) out.push(row(x));
+      else if (!seen.has(x.i.group)) { seen.add(x.i.group); out.push(h('div', { class: 'swap' }, h('p', { class: 'swap-h' }, L.t('Choose only one of these')), g.map(row))); }
     }
-    return h('section', { id: 'meal' + n, class: 'meal' }, h('h2', {}, m), out);
+    return h('section', { id: 'meal' + n, class: 'meal' }, h('h2', {}, L.meal(n)), out);
   };
-  return h('div', { class: 'plan' },
-    draft && h('p', { class: 'test', role: 'note' }, h('strong', {}, 'Test version. Do not follow this plan.'), ' Some foods here are not approved by the dietitian yet.'),
-    ended && h('p', { class: 'test', role: 'note' }, h('strong', {}, `This plan ended on ${niceDate(plan.until)}.`), ' Contact your dietitian for a new one.'),
-    h('header', { class: 'phead' }, h('h1', {}, 'Your food plan'), h('p', {}, `${niceDate(plan.date)} to ${niceDate(plan.until)}`), h('p', { class: 'by' }, `From ${cfg.dietitian_name}`)),
+  return h('div', { class: 'plan', lang },
+    (draft || trust === 'off') && h('p', { class: 'test', role: 'note' }, h('strong', {}, L.t('Test version. Do not follow this plan.')), ' ', L.t(draft ? 'Some foods here are not approved by the dietitian yet.' : 'The sender of this plan could not be checked.')),
+    ended && h('p', { class: 'test', role: 'note' }, h('strong', {}, L.t('This plan ended on {d}.', { d: L.date(plan.until) })), ' ', L.t('Contact your dietitian for a new one.')),
+    h('header', { class: 'phead' }, h('p', { class: 'brand' }, h('span', { class: 'mark', 'aria-hidden': 'true' }, 'GT'), 'GT Nutri Life'), h('h1', {}, L.t('Your food plan')), h('p', {}, L.t('{a} to {b}', { a: L.date(plan.date), b: L.date(plan.until) })),
+      h('p', { class: 'by' }, trust === 'ok' ? [h('span', { class: 'okmark', 'aria-hidden': 'true' }), L.t('Checked: this plan is from {n}.', { n: cfg.dietitian_name })] : L.t('From {n}', { n: cfg.dietitian_name }))),
     plan.note && h('p', { class: 'pnote' }, plan.note),
-    meals.length > 1 && h('nav', { class: 'chips', 'aria-label': 'Meals' }, meals.map(([m, n]) => h('button', { type: 'button', onclick: e => e.target.closest('.plan').querySelector('#meal' + n).scrollIntoView({ block: 'start' }) }, m))),
+    L.si && h('p', { class: 'pnote quiet' }, L.t('Some details below are only in English.')),
+    meals.length > 1 && h('nav', { class: 'chips', 'aria-label': L.t('Meals') }, meals.map(([n]) => h('button', { type: 'button', onclick: e => e.target.closest('.plan').querySelector('#meal' + n).scrollIntoView({ block: 'start' }) }, L.meal(n)))),
+    done && eat.length > 0 && done.meter(eat.length, L),
     meals.map(section),
-    no.length > 0 && h('section', { class: 'meal no' }, h('h2', {}, 'Do not eat these'), no.map(i => foodRow(i, map.get(i.code), plan, condKeys))),
-    h('section', { class: 'measure' }, h('h2', {}, 'How to measure'), h('div', { class: 'mgrid' }, [['cup', '1 cup is a 200 ml tea cup'], ['tbsp', '1 tablespoon is 15 ml'], ['matchbox', 'A matchbox-sized piece is 4 × 3 × 1 cm']].map(([u, t]) => h('div', {}, portionPicture(1, u), h('p', {}, t))))),
+    no.length > 0 && h('section', { class: 'meal no' }, h('h2', {}, L.t('Do not eat these')), no.map(row)),
+    h('section', { class: 'measure' }, h('h2', {}, L.t('How to measure')), h('div', { class: 'mgrid' }, [['cup', '1 cup is a 200 ml tea cup'], ['tbsp', '1 tablespoon is 15 ml'], ['matchbox', 'A matchbox-sized piece is 4 × 3 × 1 cm']].map(([u, t]) => h('div', {}, portionPicture(1, u), h('p', {}, L.t(t)))))),
     h('footer', { class: 'pfoot' }, h('p', {}, h('strong', {}, cfg.dietitian_name)), h('p', {}, cfg.dietitian_title), cfg.registration && h('p', {}, cfg.registration), contact,
-      h('p', { class: 'quiet' }, 'This plan was made for one person. Do not share it. It does not replace medical care. If you feel unwell, contact your doctor.'), cfg.developer && h('p', { class: 'quiet' }, `App by ${cfg.developer}`)));
+      h('p', { class: 'quiet' }, L.t('This plan was made for one person. Do not share it. It does not replace medical care. If you feel unwell, contact your doctor.')), h('p', { class: 'quiet' }, cfg.developer && `App by ${cfg.developer}. `, h('a', { href: BASE + 'credits.html' }, 'Photo credits'))));
 }
+/** A plan is a test while any food in it is missing or not approved. */
+export function isDraft(plan, data) { return plan.items.some(i => !data.foods.foods.find(f => f.code === i.code)?.approved_on); }

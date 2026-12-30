@@ -4,5 +4,15 @@
   "dietitian_title": "Registered Dietitian & Nutritionist",
   "registration": "SLMC Reg No. 148 & 375",
   "whatsapp_number": "",
-  "developer": "Ashen Wijesingha"
+  "developer": "Ashen Wijesingha",
+  "meal_times": [
+    "07:30",
+    "10:00",
+    "12:30",
+    "16:00",
+    "19:30",
+    "21:30"
+  ],
+  "sinhala_checked": false,
+  "signing_keys": []
 }
